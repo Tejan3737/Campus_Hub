@@ -1,20 +1,19 @@
 import { useState } from "react";
 import { SkillExchangeCard } from "../../components/Card";
-import {
-  skillExchangeModal as SkillExchangeModal,
-  skillExchangeAddModal as SkillExchangeAddModal,
-} from "../../components/modal";
+import { SkillExchangeModal, SkillExchangeAddModal } from "../../components/modal";
 import { SkillExchangeData } from "../../data/SkillExchange";
 
 export function SkillExchange() {
   const [posts, setPosts] = useState(SkillExchangeData);
   const [selectedPerson, setSelectedPerson] = useState(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [notice, setNotice] = useState("");
 
   const handleAddPost = (newPost) => {
     const nextId = Math.max(...posts.map((post) => post.id), 0) + 1;
     setPosts((prev) => [{ id: nextId, ...newPost }, ...prev]);
     setIsAddModalOpen(false);
+    setNotice("Your skill exchange post has been published successfully.");
   };
 
   return (
@@ -31,6 +30,7 @@ export function SkillExchange() {
           onConnect={() => setSelectedPerson(item)}
         />
       ))}
+      {notice && <p className="page-notice" role="status">{notice}</p>}
       <button
         type="button"
         className="buy-fab"

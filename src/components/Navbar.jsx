@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Moon, BellRing, Sun } from "lucide-react";
+import { Moon, BellRing, Sun, Search } from "lucide-react";
 
 export function Navbar({
   mode,
@@ -10,6 +10,13 @@ export function Navbar({
   onToggleMobileMenu,
 }) {
   const [query, setQuery] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const handleSearch = (event) => {
+    event.preventDefault();
+    const value = query.trim();
+    setNotice(value ? `Search for “${value}” is ready to connect to campus results.` : "Enter a search term to find campus content.");
+  };
 
   return (
     <header id="navbar" className="navbar">
@@ -29,11 +36,9 @@ export function Navbar({
         <form
           className="nav-search"
           role="search"
-          onSubmit={(event) => event.preventDefault()}
+          onSubmit={handleSearch}
         >
-          <svg className="nav-search-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="currentColor" d="M10.5 3a7.5 7.5 0 0 1 5.9 12.1l4.2 4.2-1.4 1.4-4.2-4.2A7.5 7.5 0 1 1 10.5 3Zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11Z" />
-          </svg>
+          <Search className="nav-search-icon" size={18} aria-hidden="true" />
           <input
             type="search"
             className="nav-search-input"
@@ -47,14 +52,14 @@ export function Navbar({
         <div className="nav-actions">
           <div>
             <input type="checkbox" className="checkbox" id="checkbox" checked={theme === "dark"} onChange={onToggleTheme} />
-            <label for="checkbox" className="checkbox-label" style={{backgroundColor: theme==="dark" ?"#fcf1f1" : "#111"}}>
+            <label htmlFor="checkbox" className="checkbox-label" style={{backgroundColor: theme==="dark" ?"#fcf1f1" : "#111"}}>
             <Moon className="moon" size={20}/>
             <Sun className="sun" size={20}/>
             <span className="ball" style={{backgroundColor: theme==="dark" ?"#111" : "#f8f6f6"}}></span>
             </label>
           </div>
 
-          <button type="button" className="nav-icon-btn notification" aria-label="Notifications">
+          <button type="button" className="nav-icon-btn notification" aria-label="Notifications" onClick={() => setNotice("You’re all caught up. No new notifications.")}>
             <BellRing size={20} />
           </button>
 
@@ -78,6 +83,7 @@ export function Navbar({
           )}
         </div>
       </nav>
+      {notice && <p className="nav-notice" role="status">{notice}</p>}
     </header>
   );
 }

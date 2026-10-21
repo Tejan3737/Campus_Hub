@@ -7,7 +7,7 @@ import {
   Search,
   Users,
 } from "lucide-react";
-import { eventRegistrationModal as EventRegistrationModal } from "../../components/modal";
+import { EventRegistrationModal } from "../../components/modal";
 import { EVENTS } from "../../data/events";
 import { DEFAULT_USER } from "../../data/users";
 
@@ -17,7 +17,8 @@ function loadRegistrations() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) return JSON.parse(raw);
-  } catch (error) {
+  } catch {
+    return {};
   }
   return {};
 }
@@ -108,7 +109,7 @@ export function Registrations() {
 
       {filteredEvents.length === 0 ? (
         <div className="reg-empty">
-          No events found — try a different search or filter.
+          No events found. Try a different search or filter.
         </div>
       ) : (
         <div className="reg-grid">

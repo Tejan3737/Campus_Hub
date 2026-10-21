@@ -1,3 +1,4 @@
+/* eslint-disable react-hooks/set-state-in-effect -- form values reset when a dialog is opened. */
 import { useEffect, useState } from "react";
 import {
   Mail,
@@ -6,6 +7,7 @@ import {
   CircleCheck,
   Clock,
   MapPin,
+  X,
 } from "lucide-react";
 
 function formatEventDate(iso) {
@@ -16,13 +18,14 @@ function formatEventDate(iso) {
   });
 }
 
-export function buyAndSellModal({ isOpen, onClose, onAddItem, categories }) {
+export function BuyAndSellModal({ isOpen, onClose, onAddItem, categories }) {
   const [title, setTitle] = useState("");
   const [price, setPrice] = useState("");
   const [category, setCategory] = useState(categories[0]);
   const [condition, setCondition] = useState("Good");
   const [seller, setSeller] = useState("");
   const [image, setImage] = useState("");
+  const [formError, setFormError] = useState("");
 
   useEffect(() => {
     if (!isOpen) return;
@@ -32,6 +35,7 @@ export function buyAndSellModal({ isOpen, onClose, onAddItem, categories }) {
     setCondition("Good");
     setSeller("");
     setImage("");
+    setFormError("");
   }, [isOpen, categories]);
 
   useEffect(() => {
@@ -75,10 +79,11 @@ export function buyAndSellModal({ isOpen, onClose, onAddItem, categories }) {
             onClick={onClose}
             aria-label="Close"
           >
-            ×
+            <X size={18} />
           </button>
         </div>
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} onInvalid={() => setFormError("Please complete the required fields with valid information.") }>
+          {formError && <p className="form-error" role="alert">{formError}</p>}
           <div className="modal-body">
             <div className="form-group">
               <label className="form-label" htmlFor="item-title">
@@ -185,7 +190,7 @@ export function buyAndSellModal({ isOpen, onClose, onAddItem, categories }) {
   );
 }
 
-export function skillExchangeModal({ person, isOpen, onClose }) {
+export function SkillExchangeModal({ person, isOpen, onClose }) {
   useEffect(() => {
     if (!isOpen) return;
     const handleKey = (event) => {
@@ -216,7 +221,7 @@ export function skillExchangeModal({ person, isOpen, onClose }) {
             onClick={onClose}
             aria-label="Close"
           >
-            ×
+            <X size={18} />
           </button>
         </div>
         <div className="connect-modal-body">
@@ -250,7 +255,7 @@ export function skillExchangeModal({ person, isOpen, onClose }) {
   );
 }
 
-export function eventRegistrationModal({
+export function EventRegistrationModal({
   event,
   isOpen,
   onClose,
@@ -263,6 +268,7 @@ export function eventRegistrationModal({
   const [rollNo, setRollNo] = useState("");
   const [note, setNote] = useState("");
   const [submitted, setSubmitted] = useState(false);
+  const [formError, setFormError] = useState("");
 
   useEffect(() => {
     if (!isOpen) return;
@@ -271,6 +277,7 @@ export function eventRegistrationModal({
     setRollNo("");
     setNote("");
     setSubmitted(false);
+    setFormError("");
   }, [isOpen, event, defaultName, defaultEmail]);
 
   useEffect(() => {
@@ -314,7 +321,7 @@ export function eventRegistrationModal({
               onClick={onClose}
               aria-label="Close"
             >
-              ×
+              <X size={18} />
             </button>
           </div>
           <div className="reg-success">
@@ -366,7 +373,7 @@ export function eventRegistrationModal({
             onClick={onClose}
             aria-label="Close"
           >
-            ×
+            <X size={18} />
           </button>
         </div>
         <div className="reg-event-summary">
@@ -382,7 +389,8 @@ export function eventRegistrationModal({
             </p>
           </div>
         </div>
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} onInvalid={() => setFormError("Please complete the required fields with valid information.") }>
+          {formError && <p className="form-error" role="alert">{formError}</p>}
           <div className="modal-body">
             <div className="form-group">
               <label className="form-label" htmlFor="reg-name">
@@ -455,7 +463,7 @@ export function eventRegistrationModal({
   );
 }
 
-export function lostAndFoundModal({
+export function LostAndFoundModal({
   isOpen,
   onClose,
   onAddItem,
@@ -469,6 +477,7 @@ export function lostAndFoundModal({
   const [status, setStatus] = useState(defaultStatus);
   const [description, setDescription] = useState("");
   const [image, setImage] = useState("");
+  const [formError, setFormError] = useState("");
 
   useEffect(() => {
     if (!isOpen) return;
@@ -479,6 +488,7 @@ export function lostAndFoundModal({
     setStatus(defaultStatus);
     setDescription("");
     setImage("");
+    setFormError("");
   }, [isOpen, categories, defaultStatus]);
 
   useEffect(() => {
@@ -523,10 +533,11 @@ export function lostAndFoundModal({
             onClick={onClose}
             aria-label="Close"
           >
-            ×
+            <X size={18} />
           </button>
         </div>
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} onInvalid={() => setFormError("Please complete the required fields with valid information.") }>
+          {formError && <p className="form-error" role="alert">{formError}</p>}
           <div className="modal-body">
             <div className="form-group">
               <label className="form-label" htmlFor="laf-item">
@@ -643,7 +654,7 @@ export function lostAndFoundModal({
   );
 }
 
-export function skillExchangeAddModal({
+export function SkillExchangeAddModal({
   isOpen,
   onClose,
   onAddSkill,
@@ -657,6 +668,7 @@ export function skillExchangeAddModal({
   const [email, setEmail] = useState("");
   const [linkedin, setLinkedin] = useState("");
   const [imageUrl, setImageUrl] = useState("");
+  const [formError, setFormError] = useState("");
 
   useEffect(() => {
     if (!isOpen) return;
@@ -668,6 +680,7 @@ export function skillExchangeAddModal({
     setEmail("");
     setLinkedin("");
     setImageUrl("");
+    setFormError("");
   }, [isOpen, defaultLevel]);
 
   useEffect(() => {
@@ -698,7 +711,7 @@ export function skillExchangeAddModal({
       linkedin: linkedin.trim(),
       imageUrl:
         imageUrl.trim() ||
-        "https://placehold.co/300x300?text=New+Member",
+        "",
     });
   };
 
@@ -719,10 +732,11 @@ export function skillExchangeAddModal({
             onClick={onClose}
             aria-label="Close"
           >
-            ×
+            <X size={18} />
           </button>
         </div>
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} onInvalid={() => setFormError("Please complete the required fields with valid information.") }>
+          {formError && <p className="form-error" role="alert">{formError}</p>}
           <div className="modal-body">
             <div className="form-group">
               <label className="form-label" htmlFor="se-name">

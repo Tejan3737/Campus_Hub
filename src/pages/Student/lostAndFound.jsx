@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { LostAndFoundCard } from "../../components/Card";
-import { lostAndFoundModal as LostAndFoundModal } from "../../components/modal";
+import { LostAndFoundModal } from "../../components/modal";
 import { LostandFound } from "../../data/lostandfound";
 
 export function LostAndFound() {
@@ -10,6 +10,7 @@ export function LostAndFound() {
   const [activeStatus, setActiveStatus] = useState("All");
   const [search, setSearch] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [notice, setNotice] = useState("");
 
   const categories = useMemo(
     () => ["All", ...new Set(reports.map((report) => report.category))],
@@ -38,11 +39,9 @@ export function LostAndFound() {
   const handleAddReport = (newReport) => {
     const nextId = Math.max(...reports.map((report) => report.id), 0) + 1;
     const report = { id: nextId, ...newReport };
-    if (!report.image) {
-      report.image = "https://placehold.co/400x300?text=No+Image";
-    }
     setReports((prev) => [report, ...prev]);
     setIsModalOpen(false);
+    setNotice("Your report has been added successfully.");
   };
 
   return (
@@ -94,7 +93,7 @@ export function LostAndFound() {
 
       {filteredReports.length === 0 ? (
         <div className="reg-empty">
-          No reports found — try a different search or filter.
+          No reports found. Try a different search or filter.
         </div>
       ) : (
         <div className="laf-grid">
@@ -112,6 +111,7 @@ export function LostAndFound() {
           ))}
         </div>
       )}
+      {notice && <p className="page-notice" role="status">{notice}</p>}
 
       <button
         type="button"

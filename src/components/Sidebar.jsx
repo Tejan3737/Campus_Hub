@@ -20,7 +20,6 @@ function NavIcon({ id }) {
     "buy-and-sell": <BookOpen size={18} />,
     registrations: <CalendarDays size={18} />,
     "skill-exchange": <Lightbulb size={18} fill="currentColor" />,
-    notices: <Megaphone size={18} />,
     profile: <User size={18} />,
     settings: <Settings size={18} />,
     members: <Users size={18} />,
@@ -61,20 +60,18 @@ export function Sidebar({ user = "student", active, onSelect, isMobileOpen = fal
   let pages = [];
   if (user === "student") {
     pages = [
-      { id: "home", label: "DashBoard", src: "/" },
+      { id: "home", label: "Dashboard", src: "/" },
       { id: "lost-and-found", label: "Lost and Found", src: "/lost-and-found" },
       { id: "buy-and-sell", label: "Buy and Sell", src: "/buy-and-sell" },
       { id: "registrations", label: "Registrations", src: "/registrations" },
       { id: "skill-exchange", label: "Skill Exchange", src: "/skill-exchange" },
-      { id: "notices", label: "Notices", src: "/notices" },
     ];
   } else if (user === "admin") {
     pages = [
-      { id: "home", label: "DashBoard", src: "/" },
+      { id: "home", label: "Dashboard", src: "/" },
       { id: "students", label: "Students", src: "/students" },
       { id: "clubs", label: "Clubs", src: "/clubs" },
       { id: "events", label: "Events", src: "/events" },
-      { id: "notices", label: "Notices", src: "/notices" },
       { id: "lost-and-found", label: "Lost and Found", src: "/lost-and-found" },
     ];
   } else if (user === "club") {
@@ -85,11 +82,6 @@ export function Sidebar({ user = "student", active, onSelect, isMobileOpen = fal
       { id: "announcements", label: "Announcements", src: "/announcements" },
     ];
   }
-
-  const account = [
-    { id: "profile", label: "Profile", src: "/profile" },
-    { id: "settings", label: "Settings", src: "/settings" },
-  ];
 
   const sidebarRef = useRef(null);
   const [indicator, setIndicator] = useState(null);
@@ -142,7 +134,7 @@ export function Sidebar({ user = "student", active, onSelect, isMobileOpen = fal
 
       <div className="sidebar-top">
         <NavLink to="/" className="sidebar-logo" onClick={() => onSelect?.("home")} aria-label="Go home">
-          <img src={logo} alt="MyApp" className="logo-image" />
+          <img src={logo} alt="Campus Connect" className="logo-image" />
         </NavLink>
       </div>
 
@@ -156,18 +148,6 @@ export function Sidebar({ user = "student", active, onSelect, isMobileOpen = fal
         ))}
       </nav>
 
-      <div className="sidebar-footer">
-        <nav className="sidebar-nav">
-          {account.map((item) => (
-            <SidebarButton
-              key={item.id}
-              item={item}
-              onSelect={onSelect}
-            />
-          ))}
-        </nav>
-      </div>
     </aside>
   );
 }
-

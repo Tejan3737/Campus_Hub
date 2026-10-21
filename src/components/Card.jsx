@@ -1,8 +1,5 @@
 import {
   MapPin,
-  ShieldCheck,
-  CircleAlert,
-  BellRing,
   CalendarDays,
 } from "lucide-react";
 
@@ -21,76 +18,6 @@ export function RecentEventCard({ title, location, imageUrl }) {
   );
 }
 
-export function NoticeTypeIcon({ type }) {
-  if (type === "College Life") {
-    return (
-      <>
-        <span
-          className="icon-container-notice"
-          style={{
-            backgroundColor: "rgba(21, 185, 24, 0.12)",
-          }}
-        >
-          <ShieldCheck size={30} color="#16a34a" />
-        </span>
-      </>
-    );
-  } else if (type === "Announcement") {
-    return (
-      <span
-        className="icon-container-notice"
-        style={{
-          backgroundColor: "rgba(37, 99, 235, 0.12)",
-        }}
-      >
-        <CircleAlert size={30} color="#2563eb" />
-      </span>
-    );
-  } else if (type === "Urgent") {
-    return (
-      <span
-        className="icon-container-notice"
-        style={{
-          backgroundColor: "rgba(220, 38, 38, 0.12)",
-        }}
-      >
-        <BellRing size={30} color="#f11717" />
-      </span>
-    );
-  }
-  return null;
-}
-
-export function RecentNoticesCard({ notice }) {
-  if (!notice) return null;
-  const { title, description, date, type, postedBy } = notice;
-
-  return (
-    <div className="notice-card">
-      <div className="notice-icon">
-        <NoticeTypeIcon type={type} />
-      </div>
-      <div className="notice-card-content">
-        <div className="notice-card-header">
-          <span
-            className={`notice-badge notice-badge-${type?.toLowerCase().replace(/\s+/g, "-")}`}
-          >
-            {type}
-          </span>
-          <span className="notice-date">{date}</span>
-        </div>
-        <h3 className="notice-title">{title}</h3>
-        <p className="notice-description">{description}</p>
-        {postedBy && (
-          <div className="notice-footer">
-            <span className="notice-posted">Posted by: {postedBy}</span>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
 export default RecentEventCard;
 
 export function BuySellCard({
@@ -100,12 +27,13 @@ export function BuySellCard({
   condition,
   seller,
   image,
+  onBuy,
 }) {
   return (
     <div className="buy-and-sell-card">
       <div className="buy-item-image">
         <p className="buy-item-category">{category}</p>
-        <img src={image} alt={title} />
+        {image ? <img src={image} alt={title} loading="lazy" /> : <span className="image-unavailable">Image unavailable</span>}
       </div>
       <div className="buy-item-content">
         <div className="buy-item-header">
@@ -128,7 +56,7 @@ export function BuySellCard({
           </p>
         </div>
         <div className="buy-item-footer">
-          <button>Buy Now</button>
+          <button type="button" onClick={onBuy}>Contact seller</button>
         </div>
       </div>
     </div>
@@ -197,7 +125,7 @@ export function SkillExchangeCard({
   return (
     <div className="skill-exchange-card">
       <div className="Skiller_name">
-        <img src={imageUrl} alt={person_name} />
+        {imageUrl ? <img src={imageUrl} alt={person_name} loading="lazy" /> : <span className="avatar-fallback" aria-hidden="true">{person_name?.slice(0, 1)}</span>}
       </div>
       <div className="Skillexchange_body">
         <div className="NameOfPerson">
@@ -223,7 +151,7 @@ export function SkillExchangeCard({
         </p>
       </div>
       <div className="connect_button">
-        <button onClick={onConnect}>Connect Now</button>
+        <button type="button" onClick={onConnect}>Connect Now</button>
       </div>
     </div>
   );

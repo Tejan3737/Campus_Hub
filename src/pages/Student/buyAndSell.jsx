@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import { BuySellCard } from "../../components/Card";
 import { BuyandSell } from "../../data/buyAndSell";
-import { buyAndSellModal as BuyAndSellModal } from "../../components/modal";
+import { BuyAndSellModal } from "../../components/modal";
 
 export function BuyAndSell() {
   const [activeCategory, setActiveCategory] = useState("All");
   const [items, setItems] = useState(BuyandSell);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [notice, setNotice] = useState("");
 
   const categories = useMemo(
     () => ["All", ...new Set(items.map((item) => item.category))],
@@ -25,11 +26,9 @@ export function BuyAndSell() {
   const handleAddItem = (newItem) => {
     const nextId = Math.max(...items.map((item) => item.id), 0) + 1;
     const item = { id: nextId, ...newItem };
-    if (!item.image) {
-      item.image = "https://placehold.co/400x300?text=No+Image";
-    }
     setItems((prev) => [...prev, item]);
     setIsModalOpen(false);
+    setNotice("Your listing has been published successfully.");
   };
 
   return (  
@@ -58,9 +57,11 @@ export function BuyAndSell() {
             condition={item.condition}
             seller={item.seller}
             image={item.image}
+            onBuy={() => setNotice(`Your interest in ${item.title} has been sent to ${item.seller}.`)}
           />
         ))}
       </div>
+      {notice && <p className="page-notice" role="status">{notice}</p>}
       <button
         type="button"
         className="buy-fab"

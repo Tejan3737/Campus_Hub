@@ -74,7 +74,7 @@ export const LostandFound = [
     item: "Smart Watch",
     category: "Electronics",
     location: "Alpha Zone - Playground",
-    date: "2026-09-019",
+    date: "2026-09-19",
     status: "Lost",
     image: "https://cdn.mos.cms.futurecdn.net/RX3ry3DhH76zaHmg2GGGR9.jpg",
     description: "A green strapped Samsung smart watch."

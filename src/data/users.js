@@ -16,7 +16,6 @@ export const USERS = [
       { id: "buy-and-sell", label: "Buy and Sell", badge: null },
       { id: "registrations", label: "Registrations", badge: "1 active" },
       { id: "skill-exchange", label: "Skill Exchange", badge: null },
-      { id: "notices", label: "Campus Notices", badge: "3 unread" },
     ],
     account: [
       { id: "profile", label: "Student Profile" },
@@ -37,7 +36,6 @@ export const USERS = [
     pages: [
       { id: "home", label: "Admin Center", badge: null },
       { id: "users", label: "User Directory", badge: "1.2k" },
-      { id: "notices", label: "Notice Manager", badge: null },
       { id: "moderation", label: "Post Moderation", badge: "8 flagged" },
       { id: "lost-and-found", label: "Lost & Found Desk", badge: null },
       { id: "analytics", label: "Campus Analytics", badge: "Live" },
@@ -62,7 +60,6 @@ export const USERS = [
       { id: "home", label: "Club Dashboard", badge: null },
       { id: "registrations", label: "Event RSVPs & Passes", badge: "48 new" },
       { id: "skill-exchange", label: "Tech Workshops", badge: "2 upcoming" },
-      { id: "notices", label: "Club Broadcasts", badge: null },
       { id: "sponsorships", label: "Sponsors & Budget", badge: null },
     ],
     account: [
@@ -83,7 +80,6 @@ export const USERS = [
     notificationsCount: 1,
     pages: [
       { id: "home", label: "Campus Overview", badge: null },
-      { id: "notices", label: "Public Notices", badge: "5 updates" },
       { id: "lost-and-found", label: "Lost & Found (View)", badge: null },
       { id: "about", label: "About Campus Hub", badge: null },
     ],
