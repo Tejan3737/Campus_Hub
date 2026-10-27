@@ -1,16 +1,32 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
+import { Eye, EyeOff } from "lucide-react";
 import { Navbar } from "../components/Navbar";
+import { findLoginAccount } from "../data/login";
+
+const ACCOUNT_STORAGE_KEY = "campus-hub-account";
+const DEFAULT_ACCOUNT = {
+  firstName: "Tejan",
+  lastName: "Sharma",
+  username: "tejan.sharma",
+  email: "tejan.sharma@campus.edu",
+  phone: "+91 98765 43210",
+  password: "Campus@123",
+};
 
 function EyeIcon({ off = false }) {
-  return off ? (
-    <svg className="password-toggle-icon" viewBox="0 0 24 24" aria-hidden="true">
-      <path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-3.1-3.1A11.7 11.7 0 0 1 12 19.5C6.5 19.5 2 14.8 1 12c.4-1.2 1.4-3 3-4.8L2.1 3.5Zm4.6 4.6A8.6 8.6 0 0 0 3.2 12c1.2 2.2 4.6 6 8.8 6 1.5 0 2.9-.4 4.1-1.1l-2.2-2.2a3.8 3.8 0 0 1-5.3-5.3L6.7 8.1Zm5.1.4 4.7 4.7a3.8 3.8 0 0 0-4.7-4.7Z" />
-    </svg>
-  ) : (
-    <svg className="password-toggle-icon" viewBox="0 0 24 24" aria-hidden="true">
-      <path fill="currentColor" d="M12 5c5.5 0 10 4.7 11 7.5-1 2.8-5.5 7.5-11 7.5S2 15.3 1 12.5C2 9.7 6.5 5 12 5Zm0 2.5A5 5 0 1 0 17 12.5 5 5 0 0 0 12 7.5Zm0 2A3 3 0 1 1 9 12.5 3 3 0 0 1 12 9.5Z" />
-    </svg>
-  );
+  return off ? <EyeOff className="password-toggle-icon" aria-hidden="true" /> : <Eye className="password-toggle-icon" aria-hidden="true" />;
+}
+
+function getSavedAccount() {
+  const raw = localStorage.getItem(ACCOUNT_STORAGE_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    localStorage.removeItem(ACCOUNT_STORAGE_KEY);
+    return null;
+  }
 }
 
 function StatusIcon({ valid }) {
@@ -28,6 +44,7 @@ function StatusIcon({ valid }) {
 }
 
 export function Login() {
+  const navigate = useNavigate();
   const [mode, setMode] = useState("login");
 
   const [email, setEmail] = useState("");
@@ -44,6 +61,15 @@ export function Login() {
   const [showCreatePass, setShowCreatePass] = useState(false);
   const [showParameters, setShowParameters] = useState(false);
   const [showMessage, setShowMessage] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [theme, setTheme] = useState(() => localStorage.getItem("theme") || "light");
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem("theme", theme);
+    document.title = "Login | Campus Hub";
+  }, [theme]);
   const passwordChecks = useMemo(() => ({
     length: createPass.length >= 8,
     lowercase: /[a-z]/.test(createPass),
@@ -54,20 +80,70 @@ export function Login() {
 
   function loginUser(e) {
     e?.preventDefault();
-    console.log("Login", { email, password });
-    alert(`Logging in as ${email}`);
+    setFormError("");
+    setNotice("");
+    const savedAccount = getSavedAccount();
+    const account = savedAccount || DEFAULT_ACCOUNT;
+    if (!email.trim() || !password) {
+      setFormError("Enter your email and password to continue.");
+      return;
+    }
+    const configuredAccount = findLoginAccount(email, password);
+    const savedAccountMatches = email.trim().toLowerCase() === account.email.toLowerCase() && password === account.password;
+    if (!configuredAccount && !savedAccountMatches) {
+      setFormError("Those login details do not match. Try the demo account or sign up.");
+      return;
+    }
+    localStorage.setItem("campus-hub-authenticated", "true");
+    const role = configuredAccount?.role || "student";
+    localStorage.setItem("campus-hub-role", role);
+    navigate(configuredAccount?.redirectTo || "/");
+  }
+
+  function handleForgotPassword(e) {
+    e.preventDefault();
+    setFormError("");
+    setNotice("For this demo, use the account created during signup or the demo credentials below.");
   }
 
   function setUserDetails(e) {
     e?.preventDefault();
-    console.log("Signup", { firstName, lastName, username, signupEmail, phone, createPass });
-    alert(`Signed up ${firstName} ${lastName}`);
+    setFormError("");
+    setNotice("");
+    if (!firstName.trim() || !lastName.trim() || !username.trim() || !signupEmail.trim() || !createPass) {
+      setFormError("Complete all required fields before creating your account.");
+      return;
+    }
+    if (!Object.values(passwordChecks).every(Boolean)) {
+      setFormError("Choose a password that meets all the requirements.");
+      return;
+    }
+    if (createPass !== confirmPass) {
+      setFormError("The passwords do not match.");
+      return;
+    }
+    localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify({
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
+      username: username.trim(),
+      email: signupEmail.trim(),
+      phone: phone.trim(),
+      password: createPass,
+    }));
+    setEmail(signupEmail.trim());
+    setPassword(createPass);
+    setNotice("Account created. Log in with your new details.");
     setMode("login");
   }
 
   return (
     <>
-      <Navbar mode={mode} onNavigate={setMode} />
+      <Navbar
+        mode={mode}
+        onNavigate={setMode}
+        theme={theme}
+        onToggleTheme={() => setTheme((value) => (value === "dark" ? "light" : "dark"))}
+      />
 
       <section className={`content ${mode === "signup" ? "signup-mode" : ""}`}>
         <div className="container">
@@ -97,7 +173,15 @@ export function Login() {
                 </button>
               </div>
               <button className="btn" onClick={loginUser}>Login</button>
-              <p><a href="#forgot-password" className="fpass">Forgot password?</a></p>
+              {formError && <p className="form-feedback form-feedback-error" role="alert">{formError}</p>}
+              {notice && <p className="form-feedback form-feedback-success" role="status">{notice}</p>}
+              <div className="login-demo-hint">
+                <strong>Demo accounts</strong>
+                <span>Student: tejan.sharma@campus.edu / Campus@123</span>
+                <span>Admin: alex.admin@campus.edu / Admin@123</span>
+                <span>Club: rohan.techclub@campus.edu / Club@123</span>
+              </div>
+              <p><a href="#forgot-password" className="fpass" onClick={handleForgotPassword}>Forgot password?</a></p>
               <p>
                 Don't have an account?
                 <a href="#signup" className="sign signup-link" onClick={(e) => { e.preventDefault(); setMode("signup"); }}>Sign up</a>
@@ -178,6 +262,7 @@ export function Login() {
                 </div>
               )}
 
+              {formError && <p className="form-feedback form-feedback-error" role="alert">{formError}</p>}
               <button className="btn" onClick={setUserDetails}>Sign Up</button>
               <p>
                 Already have an account?

@@ -65,21 +65,25 @@ export function Sidebar({ user = "student", active, onSelect, isMobileOpen = fal
       { id: "buy-and-sell", label: "Buy and Sell", src: "/buy-and-sell" },
       { id: "registrations", label: "Registrations", src: "/registrations" },
       { id: "skill-exchange", label: "Skill Exchange", src: "/skill-exchange" },
+      { id: "profile", label: "Profile", src: "/profile" },
+      { id: "settings", label: "Settings", src: "/settings" },
     ];
   } else if (user === "admin") {
     pages = [
-      { id: "home", label: "Dashboard", src: "/" },
-      { id: "students", label: "Students", src: "/students" },
-      { id: "clubs", label: "Clubs", src: "/clubs" },
-      { id: "events", label: "Events", src: "/events" },
-      { id: "lost-and-found", label: "Lost and Found", src: "/lost-and-found" },
+      { id: "home", label: "Admin Center", src: "/admin" },
+      { id: "students", label: "Students", src: "/admin/students" },
+      { id: "clubs", label: "Clubs", src: "/admin/clubs" },
+      { id: "events", label: "Events", src: "/admin/events" },
+      { id: "lost-and-found", label: "Lost and Found", src: "/admin/lost-and-found" },
+      { id: "settings", label: "Settings", src: "/admin/settings" },
     ];
   } else if (user === "club") {
     pages = [
-      { id: "home", label: "DashBoard", src: "/" },
-      { id: "events", label: "Events", src: "/events" },
-      { id: "members", label: "Members", src: "/members" },
-      { id: "announcements", label: "Announcements", src: "/announcements" },
+      { id: "home", label: "Club Dashboard", src: "/club" },
+      { id: "events", label: "Events", src: "/club/events" },
+      { id: "members", label: "Members", src: "/club/members" },
+      { id: "profile", label: "Club Profile", src: "/club/profile" },
+      { id: "settings", label: "Settings", src: "/club/settings" },
     ];
   }
 
@@ -134,7 +138,7 @@ export function Sidebar({ user = "student", active, onSelect, isMobileOpen = fal
 
       <div className="sidebar-top">
         <NavLink to="/" className="sidebar-logo" onClick={() => onSelect?.("home")} aria-label="Go home">
-          <img src={logo} alt="Campus Connect" className="logo-image" />
+          <img src={logo} alt="Campus Hub" className="logo-image" />
         </NavLink>
       </div>
 
