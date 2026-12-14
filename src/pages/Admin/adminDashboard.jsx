@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Activity,
@@ -9,35 +10,44 @@ import {
 } from "lucide-react";
 import { EVENTS } from "../../data/events";
 import { LostandFound } from "../../data/lostandfound";
-
-const metrics = [
-  {
-    label: "Active students",
-    value: "1,248",
-    change: "+8.4% this month",
-    icon: Users,
-  },
-  {
-    label: "Upcoming events",
-    value: EVENTS.length,
-    change: "Across 6 categories",
-    icon: CalendarDays,
-  },
-  {
-    label: "Open reports",
-    value: LostandFound.filter((item) => item.status === "Lost").length,
-    change: "Needs review",
-    icon: Flag,
-  },
-  {
-    label: "Platform health",
-    value: "99.8%",
-    change: "All systems operational",
-    icon: Activity,
-  },
-];
+import { api } from "../../services/api";
 
 export function AdminDashboard() {
+  const [overview, setOverview] = useState(null);
+
+  useEffect(() => {
+    api.getAdminOverview().then(setOverview).catch(() => {});
+  }, []);
+
+  const counts = overview?.counts;
+  const metrics = [
+    {
+      label: "Active students",
+      value: counts ? String(counts.activeStudents) : "1,248",
+      change: "+8.4% this month",
+      icon: Users,
+    },
+    {
+      label: "Upcoming events",
+      value: counts ? counts.totalEvents : EVENTS.length,
+      change: "Across 6 categories",
+      icon: CalendarDays,
+    },
+    {
+      label: "Open reports",
+      value: counts
+        ? counts.openLostReports
+        : LostandFound.filter((item) => item.status === "Lost").length,
+      change: "Needs review",
+      icon: Flag,
+    },
+    {
+      label: "Platform health",
+      value: "99.8%",
+      change: "All systems operational",
+      icon: Activity,
+    },
+  ];
   return (
     <div className="admin-page">
       <section className="admin-welcome">

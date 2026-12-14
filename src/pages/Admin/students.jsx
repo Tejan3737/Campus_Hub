@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Search, UserCheck, UserX } from "lucide-react";
+import { api } from "../../services/api";
 
-const STUDENTS = [
+const INITIAL_STUDENTS = [
   {
     name: "Tejan Sharma",
     email: "tejan.sharma@campus.edu",
@@ -40,18 +41,36 @@ const STUDENTS = [
 ];
 
 export function AdminStudents() {
+  const [studentList, setStudentList] = useState(INITIAL_STUDENTS);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("All");
+
+  useEffect(() => {
+    api.getStudents().then(setStudentList).catch(() => {});
+  }, []);
+
+  const toggleStatus = (student) => {
+    const nextStatus = student.status === "Suspended" ? "Active" : "Suspended";
+    setStudentList((items) =>
+      items.map((item) =>
+        item.email === student.email ? { ...item, status: nextStatus } : item,
+      ),
+    );
+    if (student.id) {
+      api.updateStudentStatus(student.id, nextStatus).catch(() => {});
+    }
+  };
+
   const students = useMemo(
     () =>
-      STUDENTS.filter(
+      studentList.filter(
         (student) =>
           (filter === "All" || student.status === filter) &&
           `${student.name} ${student.email} ${student.course}`
             .toLowerCase()
             .includes(query.toLowerCase()),
       ),
-    [filter, query],
+    [studentList, filter, query],
   );
   return (
     <div className="admin-page">
@@ -127,7 +146,7 @@ export function AdminStudents() {
                     </span>
                   </td>
                   <td>
-                    <button className="admin-row-action" type="button">
+                    <button className="admin-row-action" type="button" onClick={() => toggleStatus(student)}>
                       {student.status === "Suspended" ? (
                         <>
                           <UserCheck size={15} /> Restore

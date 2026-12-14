@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, MoreHorizontal, Users } from "lucide-react";
+import { api } from "../../services/api";
 
 const INITIAL_CLUBS = [
   {
+    id: 1,
     name: "Coding Club",
     category: "Technology",
     members: 186,
@@ -10,6 +12,7 @@ const INITIAL_CLUBS = [
     status: "Active",
   },
   {
+    id: 2,
     name: "Cultural Society",
     category: "Arts & Culture",
     members: 142,
@@ -17,6 +20,7 @@ const INITIAL_CLUBS = [
     status: "Active",
   },
   {
+    id: 3,
     name: "Sports Club",
     category: "Sports",
     members: 218,
@@ -24,6 +28,7 @@ const INITIAL_CLUBS = [
     status: "Active",
   },
   {
+    id: 4,
     name: "Photography Circle",
     category: "Creative",
     members: 76,
@@ -34,12 +39,21 @@ const INITIAL_CLUBS = [
 
 export function AdminClubs() {
   const [clubs, setClubs] = useState(INITIAL_CLUBS);
-  const approve = (name) =>
+
+  useEffect(() => {
+    api.getClubs().then(setClubs).catch(() => {});
+  }, []);
+
+  const approve = async (club) => {
     setClubs((items) =>
-      items.map((club) =>
-        club.name === name ? { ...club, status: "Active" } : club,
+      items.map((item) =>
+        item.name === club.name ? { ...item, status: "Active" } : item,
       ),
     );
+    if (club.id) {
+      api.approveClub(club.id).catch(() => {});
+    }
+  };
   return (
     <div className="admin-page">
       <div className="admin-page-heading">
@@ -82,7 +96,7 @@ export function AdminClubs() {
               <button
                 className="admin-approve-button"
                 type="button"
-                onClick={() => approve(club.name)}
+                onClick={() => approve(club)}
               >
                 <Check size={15} /> Approve club
               </button>

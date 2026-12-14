@@ -32,6 +32,7 @@ import { LostandFound } from "../../data/lostandfound";
 import { SkillExchangeData } from "../../data/SkillExchange";
 import { DEFAULT_USER } from "../../data/users";
 import { EventRegistrationModal, SkillExchangeModal } from "../../components/modal";
+import { api } from "../../services/api";
 
 const REG_STORAGE_KEY = "campus-hub-registrations";
 
@@ -69,11 +70,35 @@ function formatCardDate(iso) {
 }
 
 export function Home() {
+  const [events, setEvents] = useState(EVENTS);
+  const [marketItems, setMarketItems] = useState(BuyandSell);
+  const [lostItems, setLostItems] = useState(LostandFound);
+  const [skillPosts, setSkillPosts] = useState(SkillExchangeData);
   const [registrations, setRegistrations] = useState(loadRegistrations);
   const [activeScheduleTab, setActiveScheduleTab] = useState("today");
   const [eventSlide, setEventSlide] = useState(0);
   const [selectedEventForModal, setSelectedEventForModal] = useState(null);
   const [selectedPersonForModal, setSelectedPersonForModal] = useState(null);
+
+  useEffect(() => {
+    const savedUser = JSON.parse(localStorage.getItem("campus-hub-user") || "{}");
+    const email = savedUser.email || DEFAULT_USER.email;
+    api.getEvents().then(setEvents).catch(() => {});
+    api.getMarketplaceItems().then(setMarketItems).catch(() => {});
+    api.getLostFoundReports().then(setLostItems).catch(() => {});
+    api.getSkillPosts().then(setSkillPosts).catch(() => {});
+    api
+      .getRegistrations(email)
+      .then((rows) => {
+        const mapped = {};
+        for (const row of rows) {
+          mapped[row.eventId] = row;
+        }
+        setRegistrations(mapped);
+        localStorage.setItem(REG_STORAGE_KEY, JSON.stringify(mapped));
+      })
+      .catch(() => {});
+  }, []);
 
   // Sync registrations from localStorage
   useEffect(() => {
@@ -84,7 +109,14 @@ export function Home() {
     return () => window.removeEventListener("storage", handleStorageChange);
   }, []);
 
-  const handleRegisterEvent = (eventId, details) => {
+  const handleRegisterEvent = async (eventId, details) => {
+    try {
+      await api.registerForEvent(eventId, details);
+      const updatedEvents = await api.getEvents();
+      setEvents(updatedEvents);
+    } catch {
+      // Fallback cleanly if backend is offline
+    }
     const updated = {
       ...registrations,
       [eventId]: {
@@ -95,15 +127,15 @@ export function Home() {
     setRegistrations(updated);
     try {
       localStorage.setItem(REG_STORAGE_KEY, JSON.stringify(updated));
-  } catch {
+    } catch {
       // ignore
     }
   };
 
   const registeredCount = Object.keys(registrations).length;
   const eventsPerPage = 2;
-  const maxEventPages = Math.ceil(EVENTS.length / eventsPerPage);
-  const displayedEvents = EVENTS.slice(
+  const maxEventPages = Math.max(1, Math.ceil(events.length / eventsPerPage));
+  const displayedEvents = events.slice(
     eventSlide * eventsPerPage,
     eventSlide * eventsPerPage + eventsPerPage,
   );
@@ -208,9 +240,9 @@ export function Home() {
     ],
   };
 
-  const recentMarketItems = useMemo(() => BuyandSell.slice(0, 3), []);
-  const recentLostItems = useMemo(() => LostandFound.slice(0, 4), []);
-  const topMentors = useMemo(() => SkillExchangeData.slice(0, 3), []);
+  const recentMarketItems = useMemo(() => marketItems.slice(0, 3), [marketItems]);
+  const recentLostItems = useMemo(() => lostItems.slice(0, 4), [lostItems]);
+  const topMentors = useMemo(() => skillPosts.slice(0, 3), [skillPosts]);
 
   return (
     <div className="campus-dashboard">
@@ -322,7 +354,7 @@ export function Home() {
               <span className="pulse-tag">Peer Network</span>
             </div>
             <div className="pulse-card-body">
-              <h3 className="pulse-count">{SkillExchangeData.length}</h3>
+              <h3 className="pulse-count">{skillPosts.length}</h3>
               <p className="pulse-label">Student Mentors Ready</p>
             </div>
             <div className="pulse-card-footer">
@@ -340,7 +372,7 @@ export function Home() {
               <span className="pulse-tag">Marketplace</span>
             </div>
             <div className="pulse-card-body">
-              <h3 className="pulse-count">{BuyandSell.length}</h3>
+              <h3 className="pulse-count">{marketItems.length}</h3>
               <p className="pulse-label">Campus Listings Active</p>
             </div>
             <div className="pulse-card-footer">
@@ -358,7 +390,7 @@ export function Home() {
               <span className="pulse-tag">Lost &amp; Found</span>
             </div>
             <div className="pulse-card-body">
-              <h3 className="pulse-count">{LostandFound.length}</h3>
+              <h3 className="pulse-count">{lostItems.length}</h3>
               <p className="pulse-label">Items Reported Recently</p>
             </div>
             <div className="pulse-card-footer">

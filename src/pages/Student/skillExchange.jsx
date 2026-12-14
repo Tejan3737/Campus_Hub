@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { SkillExchangeCard } from "../../components/Card";
 import { SkillExchangeModal, SkillExchangeAddModal } from "../../components/modal";
 import { SkillExchangeData } from "../../data/SkillExchange";
+import { api } from "../../services/api";
 
 export function SkillExchange() {
   const [posts, setPosts] = useState(SkillExchangeData);
@@ -9,11 +10,30 @@ export function SkillExchange() {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [notice, setNotice] = useState("");
 
-  const handleAddPost = (newPost) => {
-    const nextId = Math.max(...posts.map((post) => post.id), 0) + 1;
-    setPosts((prev) => [{ id: nextId, ...newPost }, ...prev]);
+  useEffect(() => {
+    api.getSkillPosts().then(setPosts).catch(() => {});
+  }, []);
+
+  const handleAddPost = async (newPost) => {
+    try {
+      const created = await api.createSkillPost(newPost);
+      setPosts((prev) => [created, ...prev]);
+    } catch {
+      const nextId = Math.max(...posts.map((post) => post.id), 0) + 1;
+      setPosts((prev) => [{ id: nextId, ...newPost }, ...prev]);
+    }
     setIsAddModalOpen(false);
     setNotice("Your skill exchange post has been published successfully.");
+  };
+
+  const handleConnect = (item) => {
+    setSelectedPerson(item);
+    const savedUser = JSON.parse(localStorage.getItem("campus-hub-user") || "{}");
+    api
+      .connectSkillPost(item.id, {
+        requesterEmail: savedUser.email || "tejan.sharma@campus.edu",
+      })
+      .catch(() => {});
   };
 
   return (
@@ -27,7 +47,7 @@ export function SkillExchange() {
           level={item.level}
           skills={item.skills}
           description={item.description}
-          onConnect={() => setSelectedPerson(item)}
+          onConnect={() => handleConnect(item)}
         />
       ))}
       {notice && <p className="page-notice" role="status">{notice}</p>}

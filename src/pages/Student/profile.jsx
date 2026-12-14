@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Award, BookOpen, BriefcaseBusiness, Edit3, Mail, MapPin, Phone, Save, Users } from "lucide-react";
 import { DEFAULT_USER } from "../../data/users";
+import { api } from "../../services/api";
 
 const PROFILE_STORAGE_KEY = "campus-hub-profile";
 
@@ -18,9 +19,28 @@ export function Profile() {
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
 
+  useEffect(() => {
+    const savedUser = JSON.parse(localStorage.getItem("campus-hub-user") || "{}");
+    const email = savedUser.email || DEFAULT_USER.email;
+    api
+      .getProfile(email)
+      .then((remote) => setProfile((current) => ({ ...current, ...remote })))
+      .catch(() => {});
+  }, []);
+
   const update = (field, value) => setProfile((current) => ({ ...current, [field]: value }));
-  const saveProfile = () => {
+  const saveProfile = async () => {
     localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
+    try {
+      await api.updateProfile({
+        email: profile.email,
+        name: profile.name,
+        subtitle: profile.subtitle,
+        about: profile.about || "",
+      });
+    } catch {
+      // Keep local update if backend is offline
+    }
     setEditing(false);
     setSaved(true);
     window.setTimeout(() => setSaved(false), 2500);
@@ -79,7 +99,7 @@ export function Profile() {
         </main>
         <aside className="profile-side-column">
           <section className="profile-card profile-contact-card"><h2>Contact info</h2><p><Mail size={16} /> {profile.email}</p><p><Phone size={16} /> {profile.phone || "+91 98765 43210"}</p><Link to="/settings">Manage account settings</Link></section>
-          <section className="profile-card profile-stat-card"><Award size={22} /><strong>12</strong><span>events joined this semester</span><BookOpen size={22} /><strong>8</strong><span>skills shared with peers</span></section>
+          <section className="profile-card profile-stat-card"><Award size={22} /><strong>{profile.eventsJoined ?? 12}</strong><span>events joined this semester</span><BookOpen size={22} /><strong>{profile.skillsShared ?? 8}</strong><span>skills shared with peers</span></section>
         </aside>
       </div>
     </div>

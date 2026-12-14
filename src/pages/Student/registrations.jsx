@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   CalendarDays,
   CircleCheck,
@@ -10,6 +10,7 @@ import {
 import { EventRegistrationModal } from "../../components/modal";
 import { EVENTS } from "../../data/events";
 import { DEFAULT_USER } from "../../data/users";
+import { api } from "../../services/api";
 
 const STORAGE_KEY = "campus-hub-registrations";
 
@@ -32,39 +33,70 @@ function formatDate(iso) {
 }
 
 export function Registrations() {
+  const [events, setEvents] = useState(EVENTS);
   const [activeCategory, setActiveCategory] = useState("All");
   const [search, setSearch] = useState("");
   const [registrations, setRegistrations] = useState(loadRegistrations);
   const [selectedEvent, setSelectedEvent] = useState(null);
 
+  useEffect(() => {
+    const savedUser = JSON.parse(localStorage.getItem("campus-hub-user") || "{}");
+    const email = savedUser.email || DEFAULT_USER.email;
+    api.getEvents().then(setEvents).catch(() => {});
+    api
+      .getRegistrations(email)
+      .then((rows) => {
+        const mapped = {};
+        for (const row of rows) {
+          mapped[row.eventId] = row;
+        }
+        setRegistrations(mapped);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(mapped));
+      })
+      .catch(() => {});
+  }, []);
+
   const categories = useMemo(
-    () => ["All", ...new Set(EVENTS.map((event) => event.category))],
-    [],
+    () => ["All", ...new Set(events.map((event) => event.category))],
+    [events],
   );
 
   const filteredEvents = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return EVENTS.filter((event) => {
-      const matchesCategory =
-        activeCategory === "All" || event.category === activeCategory;
-      const matchesSearch =
-        !query ||
-        event.title.toLowerCase().includes(query) ||
-        event.organizer.toLowerCase().includes(query);
-      return matchesCategory && matchesSearch;
-    }).sort((a, b) => new Date(a.date) - new Date(b.date));
-  }, [activeCategory, search]);
+    return events
+      .filter((event) => {
+        const matchesCategory =
+          activeCategory === "All" || event.category === activeCategory;
+        const matchesSearch =
+          !query ||
+          event.title.toLowerCase().includes(query) ||
+          event.organizer.toLowerCase().includes(query);
+        return matchesCategory && matchesSearch;
+      })
+      .sort((a, b) => new Date(a.date) - new Date(b.date));
+  }, [events, activeCategory, search]);
 
   const registeredCount = useMemo(
     () => Object.keys(registrations).length,
     [registrations],
   );
 
-  const handleRegister = (eventId, fields) => {
-    setRegistrations((prev) => ({
-      ...prev,
-      [eventId]: { ...fields, registeredAt: new Date().toISOString() },
-    }));
+  const handleRegister = async (eventId, fields) => {
+    try {
+      await api.registerForEvent(eventId, fields);
+      const updatedEvents = await api.getEvents();
+      setEvents(updatedEvents);
+    } catch {
+      // Fallback cleanly if backend is offline
+    }
+    setRegistrations((prev) => {
+      const next = {
+        ...prev,
+        [eventId]: { ...fields, registeredAt: new Date().toISOString() },
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      return next;
+    });
   };
 
   return (

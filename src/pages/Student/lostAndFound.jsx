@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { LostAndFoundCard } from "../../components/Card";
 import { LostAndFoundModal } from "../../components/modal";
 import { LostandFound } from "../../data/lostandfound";
+import { api } from "../../services/api";
 
 export function LostAndFound() {
   const [reports, setReports] = useState(LostandFound);
@@ -11,6 +12,10 @@ export function LostAndFound() {
   const [search, setSearch] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    api.getLostFoundReports().then(setReports).catch(() => {});
+  }, []);
 
   const categories = useMemo(
     () => ["All", ...new Set(reports.map((report) => report.category))],
@@ -36,10 +41,18 @@ export function LostAndFound() {
     });
   }, [reports, activeCategory, activeStatus, search]);
 
-  const handleAddReport = (newReport) => {
-    const nextId = Math.max(...reports.map((report) => report.id), 0) + 1;
-    const report = { id: nextId, ...newReport };
-    setReports((prev) => [report, ...prev]);
+  const handleAddReport = async (newReport) => {
+    try {
+      const savedUser = JSON.parse(localStorage.getItem("campus-hub-user") || "{}");
+      const created = await api.createLostFoundReport({
+        ...newReport,
+        reporterEmail: savedUser.email || "",
+      });
+      setReports((prev) => [created, ...prev]);
+    } catch {
+      const nextId = Math.max(...reports.map((report) => report.id), 0) + 1;
+      setReports((prev) => [{ id: nextId, ...newReport }, ...prev]);
+    }
     setIsModalOpen(false);
     setNotice("Your report has been added successfully.");
   };

@@ -1,12 +1,27 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Search } from "lucide-react";
 import { LostandFound } from "../../data/lostandfound";
+import { api } from "../../services/api";
 
 export function AdminLostAndFound() {
   const [reports, setReports] = useState(
     LostandFound.map((item) => ({ ...item })),
   );
   const [query, setQuery] = useState("");
+
+  useEffect(() => {
+    api.getLostFoundReports().then(setReports).catch(() => {});
+  }, []);
+
+  const toggleStatus = (report) => {
+    const nextStatus = report.status === "Lost" ? "Found" : "Lost";
+    setReports((items) =>
+      items.map((item) =>
+        item.id === report.id ? { ...item, status: nextStatus } : item,
+      ),
+    );
+    api.updateLostFoundStatus(report.id, nextStatus).catch(() => {});
+  };
   const visibleReports = useMemo(
     () =>
       reports.filter((report) =>
@@ -64,18 +79,7 @@ export function AdminLostAndFound() {
               <button
                 className="admin-row-action"
                 type="button"
-                onClick={() =>
-                  setReports((items) =>
-                    items.map((item) =>
-                      item.id === report.id
-                        ? {
-                            ...item,
-                            status: item.status === "Lost" ? "Found" : "Lost",
-                          }
-                        : item,
-                    ),
-                  )
-                }
+                onClick={() => toggleStatus(report)}
               >
                 <CheckCircle2 size={15} /> Mark{" "}
                 {report.status === "Lost" ? "found" : "lost"}

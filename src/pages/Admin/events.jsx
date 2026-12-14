@@ -1,19 +1,44 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CalendarDays, Check, Clock, MapPin, Search } from "lucide-react";
 import { EVENTS } from "../../data/events";
+import { api } from "../../services/api";
 
 export function AdminEvents() {
+  const [allEvents, setAllEvents] = useState(EVENTS);
   const [query, setQuery] = useState("");
   const [approved, setApproved] = useState([]);
+
+  useEffect(() => {
+    api
+      .getEvents()
+      .then((rows) => {
+        setAllEvents(rows);
+        setApproved(
+          rows
+            .filter((row) => row.approvalStatus === "Approved")
+            .map((row) => row.id),
+        );
+      })
+      .catch(() => {});
+  }, []);
+
   const events = useMemo(
     () =>
-      EVENTS.filter((event) =>
+      allEvents.filter((event) =>
         `${event.title} ${event.organizer} ${event.category}`
           .toLowerCase()
           .includes(query.toLowerCase()),
       ),
-    [query],
+    [allEvents, query],
   );
+
+  const toggleApprove = (eventId, isApproved) => {
+    const nextStatus = isApproved ? "Pending" : "Approved";
+    setApproved((items) =>
+      isApproved ? items.filter((id) => id !== eventId) : [...items, eventId],
+    );
+    api.approveEvent(eventId, nextStatus).catch(() => {});
+  };
   return (
     <div className="admin-page">
       <div className="admin-page-heading">
@@ -68,13 +93,7 @@ export function AdminEvents() {
                 <button
                   className="admin-approve-button"
                   type="button"
-                  onClick={() =>
-                    setApproved((items) =>
-                      isApproved
-                        ? items.filter((id) => id !== event.id)
-                        : [...items, event.id],
-                    )
-                  }
+                  onClick={() => toggleApprove(event.id, isApproved)}
                 >
                   <Check size={15} />{" "}
                   {isApproved ? "Approved" : "Approve event"}

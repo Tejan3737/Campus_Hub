@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import { Navbar } from "../components/Navbar";
 import { findLoginAccount } from "../data/login";
+import { api } from "../services/api";
 
 const ACCOUNT_STORAGE_KEY = "campus-hub-account";
 const DEFAULT_ACCOUNT = {
@@ -78,7 +79,7 @@ export function Login() {
     special: /[^A-Za-z0-9]/.test(createPass),
   }), [createPass]);
 
-  function loginUser(e) {
+  async function loginUser(e) {
     e?.preventDefault();
     setFormError("");
     setNotice("");
@@ -88,6 +89,22 @@ export function Login() {
       setFormError("Enter your email and password to continue.");
       return;
     }
+
+    try {
+      const response = await api.login(email.trim(), password);
+      localStorage.setItem("campus-hub-authenticated", "true");
+      localStorage.setItem("campus-hub-role", response.user.role);
+      localStorage.setItem("campus-hub-user", JSON.stringify(response.user));
+      navigate(response.redirectTo || "/");
+      return;
+    } catch (error) {
+      if (error.status === 401) {
+        setFormError("Those login details do not match. Try the demo account or sign up.");
+        return;
+      }
+      // Fallback to local demo accounts if backend server is offline
+    }
+
     const configuredAccount = findLoginAccount(email, password);
     const savedAccountMatches = email.trim().toLowerCase() === account.email.toLowerCase() && password === account.password;
     if (!configuredAccount && !savedAccountMatches) {
@@ -97,6 +114,7 @@ export function Login() {
     localStorage.setItem("campus-hub-authenticated", "true");
     const role = configuredAccount?.role || "student";
     localStorage.setItem("campus-hub-role", role);
+    localStorage.setItem("campus-hub-user", JSON.stringify({ email: email.trim(), role }));
     navigate(configuredAccount?.redirectTo || "/");
   }
 
@@ -106,7 +124,7 @@ export function Login() {
     setNotice("For this demo, use the account created during signup or the demo credentials below.");
   }
 
-  function setUserDetails(e) {
+  async function setUserDetails(e) {
     e?.preventDefault();
     setFormError("");
     setNotice("");
@@ -122,14 +140,24 @@ export function Login() {
       setFormError("The passwords do not match.");
       return;
     }
-    localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify({
+    const signupPayload = {
       firstName: firstName.trim(),
       lastName: lastName.trim(),
       username: username.trim(),
       email: signupEmail.trim(),
       phone: phone.trim(),
       password: createPass,
-    }));
+    };
+    try {
+      await api.signup(signupPayload);
+    } catch (error) {
+      if (error.status === 409 || error.status === 400) {
+        setFormError(error.message);
+        return;
+      }
+      // Continue with local fallback if backend is offline
+    }
+    localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(signupPayload));
     setEmail(signupEmail.trim());
     setPassword(createPass);
     setNotice("Account created. Log in with your new details.");

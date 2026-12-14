@@ -1,13 +1,18 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BuySellCard } from "../../components/Card";
 import { BuyandSell } from "../../data/buyAndSell";
 import { BuyAndSellModal } from "../../components/modal";
+import { api } from "../../services/api";
 
 export function BuyAndSell() {
   const [activeCategory, setActiveCategory] = useState("All");
   const [items, setItems] = useState(BuyandSell);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    api.getMarketplaceItems().then(setItems).catch(() => {});
+  }, []);
 
   const categories = useMemo(
     () => ["All", ...new Set(items.map((item) => item.category))],
@@ -23,12 +28,33 @@ export function BuyAndSell() {
       ? items
       : items.filter((item) => item.category === activeCategory);
 
-  const handleAddItem = (newItem) => {
-    const nextId = Math.max(...items.map((item) => item.id), 0) + 1;
-    const item = { id: nextId, ...newItem };
-    setItems((prev) => [...prev, item]);
+  const handleAddItem = async (newItem) => {
+    try {
+      const savedUser = JSON.parse(localStorage.getItem("campus-hub-user") || "{}");
+      const created = await api.createMarketplaceItem({
+        ...newItem,
+        sellerEmail: savedUser.email || "",
+      });
+      setItems((prev) => [created, ...prev]);
+    } catch {
+      const nextId = Math.max(...items.map((item) => item.id), 0) + 1;
+      setItems((prev) => [{ id: nextId, ...newItem }, ...prev]);
+    }
     setIsModalOpen(false);
     setNotice("Your listing has been published successfully.");
+  };
+
+  const handleBuy = async (item) => {
+    try {
+      const savedUser = JSON.parse(localStorage.getItem("campus-hub-user") || "{}");
+      await api.inquireMarketplaceItem(item.id, {
+        buyerName: savedUser.name || "Tejan Sharma",
+        buyerEmail: savedUser.email || "tejan.sharma@campus.edu",
+      });
+    } catch {
+      // Fallback gracefully when backend is offline
+    }
+    setNotice(`Your interest in ${item.title} has been sent to ${item.seller}.`);
   };
 
   return (  
@@ -57,7 +83,7 @@ export function BuyAndSell() {
             condition={item.condition}
             seller={item.seller}
             image={item.image}
-            onBuy={() => setNotice(`Your interest in ${item.title} has been sent to ${item.seller}.`)}
+            onBuy={() => handleBuy(item)}
           />
         ))}
       </div>
