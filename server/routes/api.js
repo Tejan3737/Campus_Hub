@@ -4,7 +4,11 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { getPool, isDbConfigured, testConnection } from "../config/db.js";
 
 const router = express.Router();
-const apiTokenSecret = randomBytes(32);
+const configuredApiTokenSecret = process.env.API_TOKEN_SECRET;
+if (process.env.VERCEL && !configuredApiTokenSecret) {
+  throw new Error("API_TOKEN_SECRET must be configured in the Vercel project environment.");
+}
+const apiTokenSecret = configuredApiTokenSecret || randomBytes(32);
 
 function asyncHandler(fn) {
   return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);

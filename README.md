@@ -133,3 +133,19 @@ npm run dev
 | `npm run preview` | Preview the production build locally |
 
 The API health endpoint is available at `http://localhost:5000/api/health`.
+
+## Vercel deployment
+
+The project root in Vercel should be set to `Campus_Hub`. The Vercel configuration routes `/api/*` requests to the Express function and sends frontend routes to the Vite app.
+
+Add these environment variables in the Vercel project settings for the deployment environment:
+
+- `DB_HOST`
+- `DB_PORT`
+- `DB_USER`
+- `DB_PASSWORD`
+- `DB_NAME`
+- `DB_SSL_REJECT_UNAUTHORIZED`
+- `API_TOKEN_SECRET` — use a long, random value and keep it private
+
+Redeploy after setting the variables. The API health endpoint is then available at `https://campus-hub-rust-ten.vercel.app/api/health`.
