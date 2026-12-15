@@ -2,7 +2,7 @@
 
 CampusHub is a campus community web app that brings student activities and services into one place. Students can discover events, connect through skill exchange, post marketplace listings, and report lost or found items. Club leads manage their clubs, memberships, and events, while administrators manage the campus directory and review submitted events.
 
-**Live application:** [campus-hub-rust-ten.vercel.app](https://campus-hub-rust-ten.vercel.app/)
+**Live application:** [campus-hub-rust-ten.vercel.app](https://campus-hub-ochre-zeta.vercel.app/)
 
 ## Features
 
