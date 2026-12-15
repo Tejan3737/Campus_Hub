@@ -1,9 +1,11 @@
 const API_BASE = "/api";
 
 async function request(path, options = {}) {
+  const token = localStorage.getItem("campus-hub-token");
   const response = await fetch(`${API_BASE}${path}`, {
     headers: {
       "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(options.headers || {}),
     },
     ...options,
@@ -27,6 +29,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ email, password }),
     }),
+  adminLogin: (email, password) =>
+    request("/auth/admin-login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }),
   signup: (details) =>
     request("/auth/signup", {
       method: "POST",
@@ -40,7 +47,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify(event),
     }),
-  approveEvent: (eventId, approvalStatus) =>
+  setEventApprovalStatus: (eventId, approvalStatus) =>
     request(`/events/${eventId}/approve`, {
       method: "PATCH",
       body: JSON.stringify({ approvalStatus }),
@@ -64,10 +71,13 @@ export const api = {
       method: "POST",
       body: JSON.stringify(item),
     }),
-  inquireMarketplaceItem: (itemId, payload) =>
+  inquireMarketplaceItem: (itemId) =>
     request(`/marketplace/${itemId}/inquire`, {
       method: "POST",
-      body: JSON.stringify(payload),
+    }),
+  deleteMarketplaceItem: (itemId) =>
+    request(`/marketplace/${itemId}`, {
+      method: "DELETE",
     }),
 
   // Lost & Found
@@ -82,6 +92,10 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ status }),
     }),
+  deleteLostFoundReport: (reportId) =>
+    request(`/lost-and-found/${reportId}`, {
+      method: "DELETE",
+    }),
 
   // Skill Exchange
   getSkillPosts: () => request("/skill-exchange"),
@@ -90,14 +104,29 @@ export const api = {
       method: "POST",
       body: JSON.stringify(post),
     }),
-  connectSkillPost: (postId, payload) =>
+  deleteSkillPost: (postId) =>
+    request(`/skill-exchange/${postId}`, {
+      method: "DELETE",
+    }),
+  connectSkillPost: (postId) =>
     request(`/skill-exchange/${postId}/connect`, {
       method: "POST",
-      body: JSON.stringify(payload),
     }),
+  getSkillNotifications: () => request("/skill-exchange/notifications"),
 
   // Clubs & Students & Admin
   getClubs: () => request("/clubs"),
+  getClubLeads: () => request("/clubs/leads"),
+  getMyClubs: () => request("/club/my-clubs"),
+  createClub: (club) =>
+    request("/clubs", {
+      method: "POST",
+      body: JSON.stringify(club),
+    }),
+  deleteClub: (clubId) =>
+    request(`/clubs/${clubId}`, {
+      method: "DELETE",
+    }),
   approveClub: (clubId) =>
     request(`/clubs/${clubId}/approve`, { method: "PATCH" }),
   getClubMembers: (clubId) => request(`/clubs/${clubId}/members`),

@@ -1,33 +1,36 @@
-import { Home } from "./pages/Student/studentDashboard";
-import { Registrations } from "./pages/Student/registrations";
-import { LostAndFound } from "./pages/Student/lostAndFound";
-import { BuyAndSell } from "./pages/Student/buyAndSell";
-import { SkillExchange } from "./pages/Student/skillExchange";
+import { lazy, Suspense, useState, useEffect } from "react";
 import { Navbar } from "./components/Navbar";
 import { Sidebar } from "./components/Sidebar";
-import { useState, useEffect } from "react";
-import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { Footer } from "./components/Footer";
-import { NotFound } from "./pages/NotFound";
 import Login from "./pages/login";
-import { Profile } from "./pages/Student/profile";
-import { Settings } from "./pages/Student/settings";
-import { AdminDashboard } from "./pages/Admin/adminDashboard";
-import { AdminStudents } from "./pages/Admin/students";
-import { AdminClubs } from "./pages/Admin/clubs";
-import { AdminEvents } from "./pages/Admin/events";
-import { AdminLostAndFound } from "./pages/Admin/lostAndFound";
-import { ClubDashboard } from "./pages/Club/clubDashboard";
-import { ClubProfile } from "./pages/Club/clubProfile";
-import { ClubMembers } from "./pages/Club/members";
-import { ClubEvents } from "./pages/Club/events";
-import { ClubSettings } from "./pages/Club/settings";
-import { AdminSettings } from "./pages/Admin/settings";
-import { CustomCursor } from "./components/CustomCursor";
 import { BookOpen, CalendarDays, GraduationCap, Lightbulb, MapPin, Search } from "lucide-react";
+import { getAuthenticatedRole } from "./services/auth";
+import { SkeletonGrid } from "./components/Skeletons";
+
+const Home = lazy(() => import("./pages/Student/studentDashboard"));
+const Registrations = lazy(() => import("./pages/Student/registrations"));
+const LostAndFound = lazy(() => import("./pages/Student/lostAndFound"));
+const BuyAndSell = lazy(() => import("./pages/Student/buyAndSell"));
+const SkillExchange = lazy(() => import("./pages/Student/skillExchange"));
+const Profile = lazy(() => import("./pages/Student/profile"));
+const Settings = lazy(() => import("./pages/Student/settings"));
+const AdminDashboard = lazy(() => import("./pages/Admin/adminDashboard"));
+const AdminStudents = lazy(() => import("./pages/Admin/students"));
+const AdminClubs = lazy(() => import("./pages/Admin/clubs"));
+const AdminEvents = lazy(() => import("./pages/Admin/events"));
+const AdminLostAndFound = lazy(() => import("./pages/Admin/lostAndFound"));
+const ClubDashboard = lazy(() => import("./pages/Club/clubDashboard"));
+const ClubProfile = lazy(() => import("./pages/Club/clubProfile"));
+const ClubMembers = lazy(() => import("./pages/Club/members"));
+const ClubEvents = lazy(() => import("./pages/Club/events"));
+const ClubSettings = lazy(() => import("./pages/Club/settings"));
+const AdminSettings = lazy(() => import("./pages/Admin/settings"));
+const NotFound = lazy(() => import("./pages/NotFound").then((module) => ({ default: module.NotFound })));
 
 const pageTitles = {
-  "/": "Dashboard",
+  "/": "Login",
+  "/dashboard": "Dashboard",
   "/buy-and-sell": "Buy & Sell",
   "/skill-exchange": "Skill Exchange",
   "/lost-and-found": "Lost & Found",
@@ -35,6 +38,7 @@ const pageTitles = {
   "/profile": "Student Profile",
   "/settings": "Settings",
   "/login": "Login",
+  "/admin/login": "Administrator Sign In",
   "/admin": "Admin Center",
   "/admin/students": "Students",
   "/admin/clubs": "Clubs",
@@ -48,6 +52,14 @@ const pageTitles = {
   "/club/settings": "Club Settings",
   "/club/announcements": "Announcements",
 };
+
+function RequireRole({ allowedRoles, loginPath }) {
+  const role = getAuthenticatedRole();
+  if (!role || !allowedRoles.includes(role)) {
+    return <Navigate to={loginPath} replace />;
+  }
+  return <Outlet />;
+}
 
 function PageTitle() {
   const { pathname } = useLocation();
@@ -72,8 +84,11 @@ function AppContent() {
     localStorage.setItem("theme", theme);
   }, [theme]);
 
-  if (pathname === "/login") {
-    return <Login />;
+  if (pathname === "/" || pathname === "/login") {
+    return <Login stayOnPage={pathname === "/"} />;
+  }
+  if (pathname === "/admin/login") {
+    return <Login adminOnly />;
   }
 
   return (
@@ -115,28 +130,42 @@ function AppContent() {
             }}
             isMobileOpen={mobileSidebarOpen}
           />
+          <Suspense
+            fallback={
+              <div className="route-loading" aria-label="Loading page">
+                <SkeletonGrid count={4} className="route-skeleton-grid" />
+              </div>
+            }
+          >
           <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="/buy-and-sell" element={<BuyAndSell />} />
-            <Route path="/skill-exchange" element={<SkillExchange />} />
-            <Route path="/lost-and-found" element={<LostAndFound />} />
-            <Route path="/registrations" element={<Registrations />} />
-            <Route path="/profile" element={<Profile />} />
-            <Route path="/settings" element={<Settings />} />
-            <Route path="/admin" element={<AdminDashboard />} />
-            <Route path="/admin/students" element={<AdminStudents />} />
-            <Route path="/admin/clubs" element={<AdminClubs />} />
-            <Route path="/admin/events" element={<AdminEvents />} />
-            <Route path="/admin/lost-and-found" element={<AdminLostAndFound />} />
-            <Route path="/admin/settings" element={<AdminSettings />} />
-            <Route path="/club" element={<ClubDashboard />} />
-            <Route path="/club/profile" element={<ClubProfile />} />
-            <Route path="/club/events" element={<ClubEvents />} />
-            <Route path="/club/members" element={<ClubMembers />} />
-            <Route path="/club/settings" element={<ClubSettings />} />
-            <Route path="/club/announcements" element={<ClubDashboard />} />
+            <Route element={<RequireRole allowedRoles={["student", "guest"]} loginPath="/login" />}>
+              <Route path="/dashboard" element={<Home />} />
+              <Route path="/buy-and-sell" element={<BuyAndSell />} />
+              <Route path="/skill-exchange" element={<SkillExchange />} />
+              <Route path="/lost-and-found" element={<LostAndFound />} />
+              <Route path="/registrations" element={<Registrations />} />
+              <Route path="/profile" element={<Profile />} />
+              <Route path="/settings" element={<Settings />} />
+            </Route>
+            <Route element={<RequireRole allowedRoles={["admin"]} loginPath="/admin/login" />}>
+              <Route path="/admin" element={<AdminDashboard />} />
+              <Route path="/admin/students" element={<AdminStudents />} />
+              <Route path="/admin/clubs" element={<AdminClubs />} />
+              <Route path="/admin/events" element={<AdminEvents />} />
+              <Route path="/admin/lost-and-found" element={<AdminLostAndFound />} />
+              <Route path="/admin/settings" element={<AdminSettings />} />
+            </Route>
+            <Route element={<RequireRole allowedRoles={["club"]} loginPath="/login" />}>
+              <Route path="/club" element={<ClubDashboard />} />
+              <Route path="/club/profile" element={<ClubProfile />} />
+              <Route path="/club/events" element={<ClubEvents />} />
+              <Route path="/club/members" element={<ClubMembers />} />
+              <Route path="/club/settings" element={<ClubSettings />} />
+              <Route path="/club/announcements" element={<ClubDashboard />} />
+            </Route>
             <Route path="*" element={<NotFound />} />
           </Routes>
+          </Suspense>
         </main>
         <Footer />
     </div>
@@ -146,7 +175,6 @@ function AppContent() {
 export function App() {
   return (
     <BrowserRouter>
-      <CustomCursor />
       <AppContent />
     </BrowserRouter>
   );

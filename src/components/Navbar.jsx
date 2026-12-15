@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { Moon, BellRing, Sun, Search } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Moon, BellRing, Sun } from "lucide-react";
+import { api } from "../services/api";
 
 export function Navbar({
   mode,
@@ -8,15 +9,39 @@ export function Navbar({
   onToggleTheme,
   mobileMenuOpen = false,
   onToggleMobileMenu,
+  hideNotifications = false,
 }) {
-  const [query, setQuery] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notifications, setNotifications] = useState([]);
+  const [notificationError, setNotificationError] = useState("");
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [userEmail] = useState(() => {
+    const savedUser = JSON.parse(localStorage.getItem("campus-hub-user") || "{}");
+    return typeof savedUser.email === "string" ? savedUser.email : "";
+  });
 
-  const handleSearch = (event) => {
-    event.preventDefault();
-    const value = query.trim();
-    setNotice(value ? `Search for “${value}” is ready to connect to campus results.` : "Enter a search term to find campus content.");
-  };
+  useEffect(() => {
+    if (hideNotifications || !userEmail) return undefined;
+    let isMounted = true;
+
+    const loadNotifications = async () => {
+      try {
+        const rows = await api.getSkillNotifications();
+        if (isMounted) {
+          setNotifications(rows);
+          setNotificationError("");
+        }
+      } catch (error) {
+        if (isMounted) setNotificationError(error.message);
+      }
+    };
+
+    loadNotifications();
+    const intervalId = window.setInterval(loadNotifications, 10000);
+    return () => {
+      isMounted = false;
+      window.clearInterval(intervalId);
+    };
+  }, [hideNotifications, userEmail]);
 
   return (
     <header id="navbar" className="navbar">
@@ -33,22 +58,6 @@ export function Navbar({
           <span />
         </button>
 
-        <form
-          className="nav-search"
-          role="search"
-          onSubmit={handleSearch}
-        >
-          <Search className="nav-search-icon" size={18} aria-hidden="true" />
-          <input
-            type="search"
-            className="nav-search-input"
-            placeholder="Search campus..."
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            aria-label="Search"
-          />
-        </form>
-
         <div className="nav-actions">
           <div>
             <input type="checkbox" className="checkbox" id="checkbox" checked={theme === "dark"} onChange={onToggleTheme} />
@@ -59,9 +68,22 @@ export function Navbar({
             </label>
           </div>
 
-          <button type="button" className="nav-icon-btn notification" aria-label="Notifications" onClick={() => setNotice("You’re all caught up. No new notifications.")}>
-            <BellRing size={20} />
-          </button>
+          {!hideNotifications && (
+            <button
+              type="button"
+              className="nav-icon-btn notification"
+              aria-label={`Notifications${notifications.length ? `, ${notifications.length} skill exchange requests` : ""}`}
+              aria-expanded={notificationsOpen}
+              onClick={() => setNotificationsOpen((open) => !open)}
+            >
+              <BellRing size={20} />
+              {notifications.length > 0 && (
+                <span className="notification-count">
+                  {notifications.length > 99 ? "99+" : notifications.length}
+                </span>
+              )}
+            </button>
+          )}
 
           {onNavigate && (
             <>
@@ -83,7 +105,53 @@ export function Navbar({
           )}
         </div>
       </nav>
-      {notice && <p className="nav-notice" role="status">{notice}</p>}
+      {!hideNotifications && notificationsOpen && (
+        <section
+          className="notification-panel"
+          aria-label="Skill exchange notifications"
+          aria-live="polite"
+        >
+          <div className="notification-panel-heading">
+            <h2>Skill exchange requests</h2>
+            <span>{notifications.length}</span>
+          </div>
+          {notificationError ? (
+            <p className="notification-panel-message notification-panel-error" role="alert">
+              Unable to load notifications: {notificationError}
+            </p>
+          ) : notifications.length === 0 ? (
+            <p className="notification-panel-message">No collaboration requests yet.</p>
+          ) : (
+            <ul className="notification-list">
+              {notifications.map((notification) => (
+                <li className="notification-item" key={notification.id}>
+                  <p>
+                    <strong>{notification.requesterName}</strong> wants to connect
+                    about {notification.postSkills.join(", ")}.
+                  </p>
+                  {notification.requesterEmail ? (
+                    <a href={`mailto:${notification.requesterEmail}`}>
+                      {notification.requesterEmail}
+                    </a>
+                  ) : (
+                    <span>Email address is unavailable.</span>
+                  )}
+                  {notification.requesterPhone ? (
+                    <a href={`tel:${notification.requesterPhone}`}>
+                      {notification.requesterPhone}
+                    </a>
+                  ) : (
+                    <span>No phone number is listed.</span>
+                  )}
+                  <time dateTime={notification.createdAt}>
+                    {new Date(notification.createdAt).toLocaleString()}
+                  </time>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
     </header>
   );
 }

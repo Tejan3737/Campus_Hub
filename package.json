@@ -6,8 +6,9 @@
   "scripts": {
     "dev": "vite",
     "server": "node server/index.js",
-    "dev:all": "concurrently \"npm run server\" \"npm run dev\"",
+    "dev:all": "concurrently \"node --watch server/index.js\" \"npm run dev\"",
     "db:setup": "node server/scripts/setupDb.js",
+    "db:seed": "node server/scripts/setupDb.js --seed-only",
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview"

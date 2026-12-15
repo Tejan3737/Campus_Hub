@@ -1,52 +1,34 @@
 import { useEffect, useMemo, useState } from "react";
 import { Search, UserCheck, UserX } from "lucide-react";
 import { api } from "../../services/api";
-
-const INITIAL_STUDENTS = [
-  {
-    name: "Tejan Sharma",
-    email: "tejan.sharma@campus.edu",
-    course: "B.Tech CSE",
-    year: "Year 2",
-    status: "Active",
-  },
-  {
-    name: "Priya Verma",
-    email: "priya.verma@campus.edu",
-    course: "B.Des Interaction",
-    year: "Year 3",
-    status: "Active",
-  },
-  {
-    name: "Arjun Mehta",
-    email: "arjun.mehta@campus.edu",
-    course: "B.Tech ECE",
-    year: "Year 1",
-    status: "Pending",
-  },
-  {
-    name: "Maya Singh",
-    email: "maya.singh@campus.edu",
-    course: "B.A. Economics",
-    year: "Year 2",
-    status: "Active",
-  },
-  {
-    name: "Kabir Rao",
-    email: "kabir.rao@campus.edu",
-    course: "B.Tech CSE",
-    year: "Year 4",
-    status: "Suspended",
-  },
-];
+import { Pagination } from "../../components/Pagination";
+import { usePagination } from "../../hooks/usePagination";
+import { SkeletonTableRows } from "../../components/Skeletons";
 
 export function AdminStudents() {
-  const [studentList, setStudentList] = useState(INITIAL_STUDENTS);
+  const [studentList, setStudentList] = useState([]);
+  const [notice, setNotice] = useState("");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("All");
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    api.getStudents().then(setStudentList).catch(() => {});
+    let isMounted = true;
+    api
+      .getStudents()
+      .then((rows) => {
+        if (isMounted) setStudentList(rows);
+      })
+      .catch((error) => {
+        if (isMounted) setNotice(`Unable to load students: ${error.message}`);
+      })
+      .finally(() => {
+        if (isMounted) setIsLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const toggleStatus = (student) => {
@@ -72,6 +54,7 @@ export function AdminStudents() {
       ),
     [studentList, filter, query],
   );
+  const pagination = usePagination(students, 10, `${filter}|${query}`);
   return (
     <div className="admin-page">
       <div className="admin-page-heading">
@@ -84,6 +67,7 @@ export function AdminStudents() {
           Export directory
         </button>
       </div>
+      {notice && <p className="page-notice" role="alert">{notice}</p>}
       <section className="admin-panel admin-table-panel">
         <div className="admin-toolbar">
           <label className="admin-search">
@@ -108,7 +92,7 @@ export function AdminStudents() {
           </div>
         </div>
         <div className="admin-table-wrap">
-          <table className="admin-table">
+          <table className="admin-table" aria-busy={isLoading}>
             <thead>
               <tr>
                 <th>Student</th>
@@ -118,7 +102,15 @@ export function AdminStudents() {
               </tr>
             </thead>
             <tbody>
-              {students.map((student) => (
+              {isLoading ? (
+                <SkeletonTableRows columns={4} count={6} />
+              ) : students.length === 0 ? (
+                <tr>
+                  <td colSpan="4" className="admin-cell-subtext">
+                    No students found.
+                  </td>
+                </tr>
+              ) : pagination.pageItems.map((student) => (
                 <tr key={student.email}>
                   <td>
                     <div className="admin-person">
@@ -163,6 +155,13 @@ export function AdminStudents() {
             </tbody>
           </table>
         </div>
+        {!isLoading && (
+          <Pagination
+            {...pagination}
+            onPageChange={pagination.setPage}
+            totalItems={students.length}
+          />
+        )}
       </section>
     </div>
   );

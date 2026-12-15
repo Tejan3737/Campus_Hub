@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" role="img" aria-labelledby="title">
+  <title id="title">Campus marketplace item</title>
+  <defs>
+    <linearGradient id="background" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#145c59"/>
+      <stop offset="1" stop-color="#78bfa3"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="720" fill="url(#background)"/>
+  <circle cx="1010" cy="80" r="235" fill="#fff" opacity=".1"/>
+  <circle cx="140" cy="650" r="265" fill="#d8f3dc" opacity=".13"/>
+  <path d="M0 530c227-85 383 73 596-15 209-86 386-85 604-4v209H0z" fill="#073b38" opacity=".24"/>
+  <g transform="translate(430 130)">
+    <path d="M80 108h180l30 300H50z" fill="#f3c969"/>
+    <path d="M115 113c0-53 23-83 55-83s55 30 55 83" fill="none" stroke="#fff4d5" stroke-width="20" stroke-linecap="round"/>
+    <path d="M90 190h160" stroke="#dfae48" stroke-width="10" opacity=".7"/>
+    <rect x="205" y="230" width="175" height="155" rx="20" transform="rotate(8 205 230)" fill="#f4f1e8"/>
+    <path d="m259 267 36 52 47-40" fill="none" stroke="#4d9b7d" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="150" cy="365" r="31" fill="#fff" opacity=".35"/>
+  </g>
+  <text x="600" y="590" text-anchor="middle" fill="#fff" font-family="Arial, sans-serif" font-size="35" font-weight="700" letter-spacing="5">CAMPUS MARKET</text>
+</svg>

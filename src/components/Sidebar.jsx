@@ -44,7 +44,7 @@ function SidebarButton({ item, onSelect }) {
           isActive ? "sidebar-link is-active" : "sidebar-link"
         }
         to={item.src || "#"}
-        end={item.src === "/"}
+        end={item.id === "home"}
         onClick={() => onSelect?.(item.id)}
       >
         <NavIcon id={item.id} />
@@ -60,7 +60,7 @@ export function Sidebar({ user = "student", active, onSelect, isMobileOpen = fal
   let pages = [];
   if (user === "student") {
     pages = [
-      { id: "home", label: "Dashboard", src: "/" },
+      { id: "home", label: "Dashboard", src: "/dashboard" },
       { id: "lost-and-found", label: "Lost and Found", src: "/lost-and-found" },
       { id: "buy-and-sell", label: "Buy and Sell", src: "/buy-and-sell" },
       { id: "registrations", label: "Registrations", src: "/registrations" },
@@ -137,7 +137,7 @@ export function Sidebar({ user = "student", active, onSelect, isMobileOpen = fal
       )}
 
       <div className="sidebar-top">
-        <NavLink to="/" className="sidebar-logo" onClick={() => onSelect?.("home")} aria-label="Go home">
+        <NavLink to={user === "admin" ? "/admin" : user === "club" ? "/club" : "/dashboard"} className="sidebar-logo" onClick={() => onSelect?.("home")} aria-label="Go home">
           <img src={logo} alt="Campus Hub" className="logo-image" />
         </NavLink>
       </div>

@@ -7,8 +7,10 @@ import {
   CircleCheck,
   Clock,
   MapPin,
+  Phone,
   X,
 } from "lucide-react";
+import { ImageWithFallback } from "./ImageWithFallback";
 
 function formatEventDate(iso) {
   return new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", {
@@ -21,9 +23,8 @@ function formatEventDate(iso) {
 export function BuyAndSellModal({ isOpen, onClose, onAddItem, categories }) {
   const [title, setTitle] = useState("");
   const [price, setPrice] = useState("");
-  const [category, setCategory] = useState(categories[0]);
+  const [category, setCategory] = useState(categories[0] || "Books");
   const [condition, setCondition] = useState("Good");
-  const [seller, setSeller] = useState("");
   const [image, setImage] = useState("");
   const [formError, setFormError] = useState("");
 
@@ -31,9 +32,8 @@ export function BuyAndSellModal({ isOpen, onClose, onAddItem, categories }) {
     if (!isOpen) return;
     setTitle("");
     setPrice("");
-    setCategory(categories[0]);
+    setCategory(categories[0] || "Books");
     setCondition("Good");
-    setSeller("");
     setImage("");
     setFormError("");
   }, [isOpen, categories]);
@@ -51,13 +51,12 @@ export function BuyAndSellModal({ isOpen, onClose, onAddItem, categories }) {
 
   const handleSubmit = (event) => {
     event.preventDefault();
-    if (!title.trim() || !seller.trim()) return;
+    if (!title.trim()) return;
     onAddItem({
       title: title.trim(),
       price: Number(price) || 0,
       category: category.trim(),
       condition: condition.trim(),
-      seller: seller.trim(),
       image: image.trim(),
     });
   };
@@ -149,20 +148,6 @@ export function BuyAndSellModal({ isOpen, onClose, onAddItem, categories }) {
               </select>
             </div>
             <div className="form-group">
-              <label className="form-label" htmlFor="item-seller">
-                Seller
-              </label>
-              <input
-                id="item-seller"
-                className="modal-input"
-                type="text"
-                value={seller}
-                onChange={(event) => setSeller(event.target.value)}
-                placeholder="Your name"
-                required
-              />
-            </div>
-            <div className="form-group">
               <label className="form-label" htmlFor="item-image">
                 Image URL (optional)
               </label>
@@ -202,7 +187,11 @@ export function SkillExchangeModal({ person, isOpen, onClose }) {
 
   if (!isOpen || !person) return null;
 
-  const linkedinUrl = `https://www.linkedin.com/in/${person.linkedin}`;
+  const contact = person.contact || {};
+  const linkedin = contact.linkedin;
+  const linkedinUrl = linkedin
+    ? `https://www.linkedin.com/in/${linkedin}`
+    : "";
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -210,11 +199,11 @@ export function SkillExchangeModal({ person, isOpen, onClose }) {
         className="buy-modal connect-modal"
         role="dialog"
         aria-modal="true"
-        aria-label="Connection request sent"
+        aria-label={`Contact ${contact.name || person.person_name}`}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="modal-header">
-          <h2>Connection Request Sent</h2>
+          <h2>Connection request sent</h2>
           <button
             type="button"
             className="modal-close"
@@ -229,17 +218,29 @@ export function SkillExchangeModal({ person, isOpen, onClose }) {
             <Mail size={28} />
           </div>
           <p>
-            Mail sent to <strong>{person.person_name}</strong>
-            {person.email ? <> ({person.email})</> : null}. They will get
-            back to you on the exchange.
+            A notification was sent to{" "}
+            <strong>{contact.name || person.person_name}</strong>. Contact
+            details from their account:
           </p>
-          {person.linkedin ? (
+          <p className="connect-modal-contact">
+            <Mail size={16} />
+            <a href={`mailto:${contact.email}`}>{contact.email}</a>
+          </p>
+          <p className="connect-modal-contact">
+            <Phone size={16} />
+            {contact.phone ? (
+              <a href={`tel:${contact.phone}`}>{contact.phone}</a>
+            ) : (
+              <span>No phone number is listed on the account.</span>
+            )}
+          </p>
+          {linkedin ? (
             <p className="connect-modal-linkedin">
               <Globe size={16} />
               <span>
                 You can also communicate on LinkedIn:{" "}
                 <a href={linkedinUrl} target="_blank" rel="noreferrer">
-                  {person.linkedin}
+                  {linkedin}
                 </a>
               </span>
             </p>
@@ -377,7 +378,11 @@ export function EventRegistrationModal({
           </button>
         </div>
         <div className="reg-event-summary">
-          <img src={event.image} alt="" />
+          <ImageWithFallback
+            src={event.image}
+            alt={event.title}
+            fallbackType="event"
+          />
           <div>
             <h3>{event.title}</h3>
             <p>
@@ -468,13 +473,12 @@ export function LostAndFoundModal({
   onClose,
   onAddItem,
   categories,
-  defaultStatus = "Lost",
+  isSubmitting = false,
 }) {
   const [item, setItem] = useState("");
   const [category, setCategory] = useState(categories[0] || "");
   const [location, setLocation] = useState("");
   const [date, setDate] = useState("");
-  const [status, setStatus] = useState(defaultStatus);
   const [description, setDescription] = useState("");
   const [image, setImage] = useState("");
   const [formError, setFormError] = useState("");
@@ -485,11 +489,10 @@ export function LostAndFoundModal({
     setCategory(categories[0] || "");
     setLocation("");
     setDate("");
-    setStatus(defaultStatus);
     setDescription("");
     setImage("");
     setFormError("");
-  }, [isOpen, categories, defaultStatus]);
+  }, [isOpen, categories]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -502,18 +505,22 @@ export function LostAndFoundModal({
 
   if (!isOpen) return null;
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
     if (!item.trim() || !location.trim()) return;
-    onAddItem({
-      item: item.trim(),
-      category: category.trim(),
-      location: location.trim(),
-      date: date || new Date().toISOString().slice(0, 10),
-      status: status.trim(),
-      description: description.trim(),
-      image: image.trim(),
-    });
+    setFormError("");
+    try {
+      await onAddItem({
+        item: item.trim(),
+        category: category.trim(),
+        location: location.trim(),
+        date: date || new Date().toISOString().slice(0, 10),
+        description: description.trim(),
+        image: image.trim(),
+      });
+    } catch (error) {
+      setFormError(error.message || "Unable to submit the report.");
+    }
   };
 
   return (
@@ -522,7 +529,7 @@ export function LostAndFoundModal({
         className="buy-modal"
         role="dialog"
         aria-modal="true"
-        aria-label="Report a lost or found item"
+        aria-label="Report a missing item"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="modal-header">
@@ -597,23 +604,6 @@ export function LostAndFoundModal({
               />
             </div>
             <div className="form-group">
-              <label className="form-label" htmlFor="laf-status">
-                Status
-              </label>
-              <select
-                id="laf-status"
-                className="modal-input"
-                value={status}
-                onChange={(event) => setStatus(event.target.value)}
-              >
-                {["Lost", "Found"].map((value) => (
-                  <option key={value} value={value}>
-                    {value}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="form-group">
               <label className="form-label" htmlFor="laf-description">
                 Description
               </label>
@@ -644,8 +634,8 @@ export function LostAndFoundModal({
             <button type="button" className="modal-cancel" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" className="modal-submit">
-              Add Report
+            <button type="submit" className="modal-submit" disabled={isSubmitting}>
+              {isSubmitting ? "Saving..." : "Add Report"}
             </button>
           </div>
         </form>
@@ -658,30 +648,20 @@ export function SkillExchangeAddModal({
   isOpen,
   onClose,
   onAddSkill,
-  defaultLevel = "Easy",
+  isSubmitting = false,
 }) {
-  const [personName, setPersonName] = useState("");
   const [skills, setSkills] = useState("");
-  const [level, setLevel] = useState(defaultLevel);
-  const [rating, setRating] = useState("");
   const [description, setDescription] = useState("");
-  const [email, setEmail] = useState("");
-  const [linkedin, setLinkedin] = useState("");
   const [imageUrl, setImageUrl] = useState("");
   const [formError, setFormError] = useState("");
 
   useEffect(() => {
     if (!isOpen) return;
-    setPersonName("");
     setSkills("");
-    setLevel(defaultLevel);
-    setRating("");
     setDescription("");
-    setEmail("");
-    setLinkedin("");
     setImageUrl("");
     setFormError("");
-  }, [isOpen, defaultLevel]);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -694,25 +674,27 @@ export function SkillExchangeAddModal({
 
   if (!isOpen) return null;
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    if (!personName.trim() || !skills.trim()) return;
+    if (!skills.trim()) return;
     const skillList = skills
       .split(",")
       .map((skill) => skill.trim())
       .filter(Boolean);
-    onAddSkill({
-      person_name: personName.trim(),
-      skills: skillList,
-      level: level.trim(),
-      level_rating: rating.trim() || "N/A",
-      description: description.trim(),
-      email: email.trim(),
-      linkedin: linkedin.trim(),
-      imageUrl:
-        imageUrl.trim() ||
-        "",
-    });
+    if (skillList.length === 0) {
+      setFormError("Enter at least one skill.");
+      return;
+    }
+    setFormError("");
+    try {
+      await onAddSkill({
+        skills: skillList,
+        description: description.trim(),
+        imageUrl: imageUrl.trim(),
+      });
+    } catch (error) {
+      setFormError(error.message || "Unable to publish your skill post.");
+    }
   };
 
   return (
@@ -739,20 +721,6 @@ export function SkillExchangeAddModal({
           {formError && <p className="form-error" role="alert">{formError}</p>}
           <div className="modal-body">
             <div className="form-group">
-              <label className="form-label" htmlFor="se-name">
-                Person Name
-              </label>
-              <input
-                id="se-name"
-                className="modal-input"
-                type="text"
-                value={personName}
-                onChange={(event) => setPersonName(event.target.value)}
-                placeholder="e.g. Priya Sharma"
-                required
-              />
-            </div>
-            <div className="form-group">
               <label className="form-label" htmlFor="se-skills">
                 Skills
               </label>
@@ -767,42 +735,8 @@ export function SkillExchangeAddModal({
               />
             </div>
             <div className="form-group">
-              <label className="form-label" htmlFor="se-level">
-                Level
-              </label>
-              <select
-                id="se-level"
-                className="modal-input"
-                value={level}
-                onChange={(event) => setLevel(event.target.value)}
-              >
-                {["Easy", "Intermediate", "Difficult"].map((value) => (
-                  <option key={value} value={value}>
-                    {value}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="se-rating">
-                Rating{" "}
-                <span className="reg-optional">(optional)</span>
-              </label>
-              <input
-                id="se-rating"
-                className="modal-input"
-                type="number"
-                min="0"
-                max="5"
-                step="0.1"
-                value={rating}
-                onChange={(event) => setRating(event.target.value)}
-                placeholder="e.g. 4.2"
-              />
-            </div>
-            <div className="form-group">
               <label className="form-label" htmlFor="se-desc">
-                About{" "}
+                About the collaboration{" "}
                 <span className="reg-optional">(optional)</span>
               </label>
               <textarea
@@ -810,36 +744,9 @@ export function SkillExchangeAddModal({
                 className="modal-input reg-textarea"
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
-                placeholder="e.g. Computer Science, 2nd year"
+                placeholder="What would you like to learn or work on together?"
                 rows={2}
-              />
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="se-email">
-                Email{" "}
-                <span className="reg-optional">(optional)</span>
-              </label>
-              <input
-                id="se-email"
-                className="modal-input"
-                type="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder="you@campus.edu"
-              />
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="se-linkedin">
-                LinkedIn ID{" "}
-                <span className="reg-optional">(optional)</span>
-              </label>
-              <input
-                id="se-linkedin"
-                className="modal-input"
-                type="text"
-                value={linkedin}
-                onChange={(event) => setLinkedin(event.target.value)}
-                placeholder="e.g. priya-sharma"
+                maxLength={255}
               />
             </div>
             <div className="form-group">
@@ -854,6 +761,7 @@ export function SkillExchangeAddModal({
                 value={imageUrl}
                 onChange={(event) => setImageUrl(event.target.value)}
                 placeholder="https://..."
+                maxLength={600}
               />
             </div>
           </div>
@@ -861,8 +769,8 @@ export function SkillExchangeAddModal({
             <button type="button" className="modal-cancel" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" className="modal-submit">
-              Add Post
+            <button type="submit" className="modal-submit" disabled={isSubmitting}>
+              {isSubmitting ? "Publishing..." : "Add Post"}
             </button>
           </div>
         </form>

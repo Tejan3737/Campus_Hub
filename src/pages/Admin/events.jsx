@@ -1,25 +1,46 @@
 import { useEffect, useMemo, useState } from "react";
-import { CalendarDays, Check, Clock, MapPin, Search } from "lucide-react";
-import { EVENTS } from "../../data/events";
+import { CalendarDays, Clock, MapPin, Search } from "lucide-react";
+import { ImageWithFallback } from "../../components/ImageWithFallback";
 import { api } from "../../services/api";
+import { Pagination } from "../../components/Pagination";
+import { usePagination } from "../../hooks/usePagination";
+import { SkeletonGrid } from "../../components/Skeletons";
+
+const approvalLabels = {
+  Pending: "Waiting for approval",
+  Approved: "Approved",
+  Rejected: "Disapproved",
+};
 
 export function AdminEvents() {
-  const [allEvents, setAllEvents] = useState(EVENTS);
+  const [allEvents, setAllEvents] = useState([]);
   const [query, setQuery] = useState("");
-  const [approved, setApproved] = useState([]);
+  const [notice, setNotice] = useState(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [processingEventId, setProcessingEventId] = useState(null);
 
   useEffect(() => {
+    let isMounted = true;
     api
       .getEvents()
       .then((rows) => {
-        setAllEvents(rows);
-        setApproved(
-          rows
-            .filter((row) => row.approvalStatus === "Approved")
-            .map((row) => row.id),
-        );
+        if (isMounted) setAllEvents(rows);
       })
-      .catch(() => {});
+      .catch((error) => {
+        if (isMounted) {
+          setNotice({
+            type: "error",
+            message: `Unable to load events: ${error.message}`,
+          });
+        }
+      })
+      .finally(() => {
+        if (isMounted) setIsLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const events = useMemo(
@@ -31,14 +52,34 @@ export function AdminEvents() {
       ),
     [allEvents, query],
   );
+  const pagination = usePagination(events, 6, query);
 
-  const toggleApprove = (eventId, isApproved) => {
-    const nextStatus = isApproved ? "Pending" : "Approved";
-    setApproved((items) =>
-      isApproved ? items.filter((id) => id !== eventId) : [...items, eventId],
-    );
-    api.approveEvent(eventId, nextStatus).catch(() => {});
+  const updateApprovalStatus = async (event, approvalStatus) => {
+    setProcessingEventId(event.id);
+    setNotice(null);
+    try {
+      const updated = await api.setEventApprovalStatus(event.id, approvalStatus);
+      setAllEvents((items) =>
+        items.map((item) =>
+          item.id === event.id
+            ? { ...item, approvalStatus: updated.approvalStatus }
+            : item,
+        ),
+      );
+      setNotice({
+        type: "success",
+        message: `${event.title} marked ${approvalLabels[approvalStatus].toLowerCase()}.`,
+      });
+    } catch (error) {
+      setNotice({
+        type: "error",
+        message: `Unable to update event approval: ${error.message}`,
+      });
+    } finally {
+      setProcessingEventId(null);
+    }
   };
+
   return (
     <div className="admin-page">
       <div className="admin-page-heading">
@@ -51,6 +92,14 @@ export function AdminEvents() {
           Create event
         </button>
       </div>
+      {notice && (
+        <p
+          className={`page-notice${notice.type === "error" ? " page-notice-error" : ""}`}
+          role={notice.type === "error" ? "alert" : "status"}
+        >
+          {notice.message}
+        </p>
+      )}
       <div className="admin-event-toolbar">
         <label className="admin-search">
           <Search size={16} />
@@ -62,23 +111,40 @@ export function AdminEvents() {
         </label>
         <span>{events.length} events listed</span>
       </div>
-      <div className="admin-event-grid">
-        {events.map((event) => {
-          const isApproved = approved.includes(event.id);
+      {isLoading ? (
+        <SkeletonGrid count={6} className="admin-event-grid" itemClassName="admin-event-card" />
+      ) : events.length === 0 ? (
+          <p className="reg-empty">No events have been added yet.</p>
+      ) : (
+        <div className="admin-event-grid">
+          {pagination.pageItems.map((event) => {
+          const isApproved = event.approvalStatus === "Approved";
+          const isRejected = event.approvalStatus === "Rejected";
+          const isProcessing = processingEventId === event.id;
           return (
             <article className="admin-event-card" key={event.id}>
-              <img src={event.image} alt="" />
+              <ImageWithFallback
+                src={event.image}
+                alt={event.title}
+                fallbackType="event"
+              />
               <div className="admin-event-card-body">
                 <div className="admin-event-card-head">
                   <span className="admin-category-tag">{event.category}</span>
                   <span
-                    className={`admin-status ${isApproved ? "admin-status-active" : "admin-status-pending"}`}
+                    className={`admin-status ${
+                      isApproved
+                        ? "admin-status-active"
+                        : isRejected
+                          ? "admin-status-rejected"
+                          : "admin-status-pending"
+                    }`}
                   >
-                    {isApproved ? "Approved" : "Needs review"}
+                    {approvalLabels[event.approvalStatus] || event.approvalStatus}
                   </span>
                 </div>
                 <h2>{event.title}</h2>
-                <p>{event.organizer}</p>
+                <p>{event.organizer}{event.clubName ? ` · ${event.clubName}` : ""}</p>
                 <div className="admin-event-details">
                   <span>
                     <CalendarDays size={15} /> {event.date}
@@ -90,19 +156,37 @@ export function AdminEvents() {
                     <MapPin size={15} /> {event.location}
                   </span>
                 </div>
-                <button
-                  className="admin-approve-button"
-                  type="button"
-                  onClick={() => toggleApprove(event.id, isApproved)}
-                >
-                  <Check size={15} />{" "}
-                  {isApproved ? "Approved" : "Approve event"}
-                </button>
+                <div className="admin-event-approval-actions">
+                  <button
+                    className="admin-approve-button"
+                    type="button"
+                    onClick={() => updateApprovalStatus(event, "Approved")}
+                    disabled={isProcessing || isApproved}
+                  >
+                    {isApproved ? "Approved" : "Approve event"}
+                  </button>
+                  <button
+                    className="admin-approve-button admin-disapprove-button"
+                    type="button"
+                    onClick={() => updateApprovalStatus(event, "Rejected")}
+                    disabled={isProcessing || isRejected}
+                  >
+                    {isRejected ? "Disapproved" : "Disapprove event"}
+                  </button>
+                </div>
               </div>
             </article>
           );
-        })}
-      </div>
+          })}
+        </div>
+      )}
+      {!isLoading && (
+        <Pagination
+          {...pagination}
+          onPageChange={pagination.setPage}
+          totalItems={events.length}
+        />
+      )}
     </div>
   );
 }

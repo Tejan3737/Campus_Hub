@@ -1,25 +1,13 @@
 import express from "express";
+import { Buffer } from "node:buffer";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { getPool, isDbConfigured, testConnection } from "../config/db.js";
 
 const router = express.Router();
+const apiTokenSecret = randomBytes(32);
 
 function asyncHandler(fn) {
   return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
-}
-
-async function resolveCategoryId(connection, domain, categoryName) {
-  const cleanName = (categoryName || "General").trim();
-  const [rows] = await connection.query(
-    "SELECT category_id FROM categories WHERE domain = ? AND name = ? LIMIT 1",
-    [domain, cleanName],
-  );
-  if (rows.length > 0) return rows[0].category_id;
-
-  const [insertRes] = await connection.query(
-    "INSERT INTO categories (domain, name) VALUES (?, ?)",
-    [domain, cleanName],
-  );
-  return insertRes.insertId;
 }
 
 async function resolveUserIdByEmail(connection, email) {
@@ -29,6 +17,81 @@ async function resolveUserIdByEmail(connection, email) {
     [email.trim()],
   );
   return rows.length > 0 ? rows[0].user_id : null;
+}
+
+function createApiToken(userId) {
+  const expiresAt = Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 7;
+  const payload = `${userId}.${expiresAt}`;
+  const signature = createHmac("sha256", apiTokenSecret)
+    .update(payload)
+    .digest("hex");
+  return `${payload}.${signature}`;
+}
+
+function getAuthenticatedUserId(req) {
+  const authorization = req.get("authorization") || "";
+  if (!authorization.startsWith("Bearer ")) return null;
+
+  const tokenParts = authorization.slice(7).split(".");
+  if (tokenParts.length !== 3) return null;
+  const [userIdText, expiresAtText, signature] = tokenParts;
+  if (!/^\d+$/.test(userIdText) || !/^\d+$/.test(expiresAtText)) return null;
+  if (!/^[a-f\d]{64}$/i.test(signature)) return null;
+
+  const payload = `${userIdText}.${expiresAtText}`;
+  const expectedSignature = createHmac("sha256", apiTokenSecret)
+    .update(payload)
+    .digest();
+  const providedSignature = Buffer.from(signature, "hex");
+  if (!timingSafeEqual(providedSignature, expectedSignature)) return null;
+  if (Number(expiresAtText) <= Math.floor(Date.now() / 1000)) return null;
+
+  const userId = Number(userIdText);
+  return Number.isSafeInteger(userId) && userId > 0 ? userId : null;
+}
+
+async function getActiveAuthenticatedUser(req, db) {
+  const userId = getAuthenticatedUserId(req);
+  if (!userId) return null;
+
+  const [rows] = await db.query(
+    "SELECT user_id AS id, role FROM users WHERE user_id = ? AND status = 'Active' LIMIT 1",
+    [userId],
+  );
+  return rows[0] || null;
+}
+
+function formatLoginResponse(user) {
+  const redirectMap = {
+    admin: "/admin",
+    club_lead: "/club",
+    student: "/dashboard",
+    guest: "/dashboard",
+  };
+
+  return {
+    token: createApiToken(user.user_id),
+    user: {
+      id: user.user_id,
+      firstName: user.first_name,
+      lastName: user.last_name,
+      name: `${user.first_name} ${user.last_name}`.trim(),
+      username: user.username,
+      email: user.email,
+      phone: user.phone,
+      avatar: user.avatar_initials,
+      avatarBg: user.avatar_bg,
+      role: user.role_code === "club_lead" ? "club" : user.role_code,
+      roleLabel: {
+        admin: "Administrator",
+        club_lead: "Club Lead",
+        student: "Student",
+        guest: "Guest",
+      }[user.role_code],
+      status: user.status,
+    },
+    redirectTo: redirectMap[user.role_code] || "/dashboard",
+  };
 }
 
 router.get(
@@ -50,10 +113,10 @@ router.get(
 // Auth (Login & Signup)
 // ----------------------------------------------------------------------------
 router.post(
-  "/auth/login",
+  "/auth/admin-login",
   asyncHandler(async (req, res) => {
     const { email, password } = req.body;
-    if (!email || !password) {
+    if (typeof email !== "string" || !email.trim() || typeof password !== "string" || !password) {
       return res.status(400).json({ error: "Email and password are required." });
     }
 
@@ -61,9 +124,39 @@ router.post(
     const [rows] = await db.query(
       `SELECT u.user_id, u.first_name, u.last_name, u.username, u.email,
               u.password_hash, u.phone, u.avatar_initials, u.avatar_bg, u.status,
-              r.role_code, r.role_label
+              u.role AS role_code
          FROM users u
-         JOIN roles r ON u.role_id = r.role_id
+        WHERE LOWER(u.email) = LOWER(?) AND u.role = 'admin'
+        LIMIT 1`,
+      [email.trim()],
+    );
+
+    const user = rows[0];
+    if (!user || user.password_hash !== password) {
+      return res.status(401).json({ error: "Invalid administrator email or password." });
+    }
+    if (user.status !== "Active") {
+      return res.status(403).json({ error: "This administrator account is not active." });
+    }
+
+    res.json(formatLoginResponse(user));
+  }),
+);
+
+router.post(
+  "/auth/login",
+  asyncHandler(async (req, res) => {
+    const { email, password } = req.body;
+    if (typeof email !== "string" || !email.trim() || typeof password !== "string" || !password) {
+      return res.status(400).json({ error: "Email and password are required." });
+    }
+
+    const db = getPool();
+    const [rows] = await db.query(
+      `SELECT u.user_id, u.first_name, u.last_name, u.username, u.email,
+              u.password_hash, u.phone, u.avatar_initials, u.avatar_bg, u.status,
+              u.role AS role_code
+         FROM users u
         WHERE LOWER(u.email) = LOWER(?)
         LIMIT 1`,
       [email.trim()],
@@ -73,39 +166,47 @@ router.post(
     if (!user || user.password_hash !== password) {
       return res.status(401).json({ error: "Invalid email or password." });
     }
+    if (user.status !== "Active") {
+      return res.status(403).json({ error: "This account is not active. Contact a campus administrator." });
+    }
+    if (user.role_code === "admin") {
+      return res.status(403).json({ error: "Administrators must sign in through the admin portal." });
+    }
 
-    const redirectMap = {
-      admin: "/admin",
-      club_lead: "/club",
-      student: "/",
-    };
-
-    res.json({
-      user: {
-        id: user.user_id,
-        firstName: user.first_name,
-        lastName: user.last_name,
-        name: `${user.first_name} ${user.last_name}`.trim(),
-        username: user.username,
-        email: user.email,
-        phone: user.phone,
-        avatar: user.avatar_initials,
-        avatarBg: user.avatar_bg,
-        role: user.role_code === "club_lead" ? "club" : user.role_code,
-        roleLabel: user.role_label,
-        status: user.status,
-      },
-      redirectTo: redirectMap[user.role_code] || "/",
-    });
+    res.json(formatLoginResponse(user));
   }),
 );
 
 router.post(
   "/auth/signup",
   asyncHandler(async (req, res) => {
-    const { firstName, lastName, username, email, phone, password } = req.body;
-    if (!firstName || !lastName || !username || !email || !password) {
+    const {
+      firstName,
+      lastName,
+      username,
+      email,
+      phone,
+      department,
+      password,
+    } = req.body;
+    const requiredFields = [
+      firstName,
+      lastName,
+      username,
+      email,
+      phone,
+      department,
+      password,
+    ];
+    if (
+      requiredFields.some(
+        (value) => typeof value !== "string" || !value.trim(),
+      )
+    ) {
       return res.status(400).json({ error: "All required fields must be filled." });
+    }
+    if (department.trim().length > 120 || phone.trim().length > 32) {
+      return res.status(400).json({ error: "Department or phone number is too long." });
     }
 
     const db = getPool();
@@ -122,31 +223,21 @@ router.post(
         return res.status(409).json({ error: "Email or username already exists." });
       }
 
-      const [roleRows] = await connection.query(
-        "SELECT role_id FROM roles WHERE role_code = 'student' LIMIT 1",
-      );
-      const roleId = roleRows[0]?.role_id || 1;
       const initials = `${firstName.trim()[0] || ""}${lastName.trim()[0] || ""}`.toUpperCase();
 
       const [insertUser] = await connection.query(
-        `INSERT INTO users (role_id, first_name, last_name, username, email, password_hash, phone, avatar_initials, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Active')`,
+        `INSERT INTO users (role, first_name, last_name, username, email, password_hash, phone, department, avatar_initials, status)
+         VALUES ('student', ?, ?, ?, ?, ?, ?, ?, ?, 'Active')`,
         [
-          roleId,
           firstName.trim(),
           lastName.trim(),
           username.trim(),
           email.trim(),
           password,
-          phone?.trim() || null,
+          phone.trim(),
+          department.trim(),
           initials || "CH",
         ],
-      );
-
-      await connection.query(
-        `INSERT INTO student_profiles (user_id, headline, about)
-         VALUES (?, 'Student • Campus Hub', 'Joined Campus Hub community.')`,
-        [insertUser.insertId],
       );
 
       await connection.commit();
@@ -168,19 +259,32 @@ router.post(
 // ----------------------------------------------------------------------------
 router.get(
   "/events",
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
     const db = getPool();
+    const user = await getActiveAuthenticatedUser(req, db);
+    let visibility = "WHERE e.approval_status = 'Approved'";
+    let params = [];
+    if (user?.role === "admin") {
+      visibility = "";
+    } else if (user?.role === "club_lead") {
+      visibility =
+        "WHERE e.club_id IN (SELECT club_id FROM clubs WHERE lead_user_id = ?)";
+      params = [user.id];
+    }
+
     const [rows] = await db.query(
-      `SELECT e.event_id AS id, e.title, e.description, c.name AS category,
+      `SELECT e.event_id AS id, e.title, e.description, e.category,
               DATE_FORMAT(e.event_date, '%Y-%m-%d') AS date,
               e.event_time AS time, e.location, e.organizer_name AS organizer,
               e.image_url AS image, e.max_participants AS maxParticipants,
               e.registered_participants AS registeredParticipants,
               e.lifecycle_status AS status, e.approval_status AS approvalStatus,
-              e.club_id AS clubId
+              e.club_id AS clubId, c.name AS clubName
          FROM events e
-         JOIN categories c ON e.category_id = c.category_id
+         LEFT JOIN clubs c ON c.club_id = e.club_id
+         ${visibility}
         ORDER BY e.event_date ASC, e.event_id ASC`,
+      params,
     );
     res.json(rows);
   }),
@@ -189,38 +293,70 @@ router.get(
 router.post(
   "/events",
   asyncHandler(async (req, res) => {
+    const db = getPool();
+    const user = await getActiveAuthenticatedUser(req, db);
+    if (!user) {
+      return res.status(401).json({ error: "Sign in again to post an event." });
+    }
+    if (user.role !== "club_lead") {
+      return res.status(403).json({ error: "Only club leads can post events." });
+    }
+
     const {
       title,
       description,
-      category = "Technology",
+      category = "General",
       date,
       time,
       location,
-      organizer = "Coding Club",
+      organizer,
       image = "",
       maxParticipants = 100,
-      clubId = 1,
-      status = "Published",
+      clubId: requestedClubId,
     } = req.body;
 
-    if (!title || !date || !time || !location) {
+    if (!title || !organizer || !date || !time || !location) {
       return res
         .status(400)
-        .json({ error: "Title, date, time, and location are required." });
+        .json({ error: "Title, organizer, date, time, and location are required." });
     }
 
-    const db = getPool();
+    const [clubs] = await db.query(
+      "SELECT club_id AS id, name FROM clubs WHERE lead_user_id = ? ORDER BY club_id",
+      [user.id],
+    );
+    if (clubs.length === 0) {
+      return res.status(403).json({ error: "Your account is not linked to a club." });
+    }
+
+    let club;
+    if (requestedClubId === undefined || requestedClubId === null || requestedClubId === "") {
+      if (clubs.length !== 1) {
+        return res.status(400).json({ error: "Select which club is posting this event." });
+      }
+      club = clubs[0];
+    } else {
+      const selectedClubId = Number(requestedClubId);
+      if (!Number.isInteger(selectedClubId) || selectedClubId <= 0) {
+        return res.status(400).json({ error: "Invalid club ID." });
+      }
+      club = clubs.find((item) => Number(item.id) === selectedClubId);
+      if (!club) {
+        return res.status(403).json({ error: "You can only post for your own clubs." });
+      }
+    }
+
     const connection = await db.getConnection();
     try {
       await connection.beginTransaction();
-      const categoryId = await resolveCategoryId(connection, "event", category);
       const [result] = await connection.query(
-        `INSERT INTO events (club_id, organizer_name, category_id, title, description, event_date, event_time, location, image_url, max_participants, lifecycle_status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO events (club_id, created_by, organizer_name, category, title, description, event_date, event_time, location, image_url, max_participants, approval_status, lifecycle_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', 'Upcoming')`,
         [
-          clubId || null,
+          club.id,
+          user.id,
           organizer.trim(),
-          categoryId,
+          category.trim(),
           title.trim(),
           description?.trim() || "",
           date,
@@ -228,7 +364,6 @@ router.post(
           location.trim(),
           image?.trim() || null,
           Number(maxParticipants) || 100,
-          status,
         ],
       );
       await connection.commit();
@@ -244,8 +379,10 @@ router.post(
         image: image?.trim() || "",
         maxParticipants: Number(maxParticipants) || 100,
         registeredParticipants: 0,
-        status,
+        status: "Upcoming",
         approvalStatus: "Pending",
+        clubId: club.id,
+        clubName: club.name,
       });
     } catch (error) {
       await connection.rollback();
@@ -259,13 +396,58 @@ router.post(
 router.patch(
   "/events/:id/approve",
   asyncHandler(async (req, res) => {
-    const { approvalStatus = "Approved" } = req.body;
     const db = getPool();
-    await db.query("UPDATE events SET approval_status = ? WHERE event_id = ?", [
-      approvalStatus,
-      req.params.id,
-    ]);
-    res.json({ id: Number(req.params.id), approvalStatus });
+    const user = await getActiveAuthenticatedUser(req, db);
+    if (!user) {
+      return res.status(401).json({ error: "Sign in again to review events." });
+    }
+    if (user.role !== "admin") {
+      return res.status(403).json({ error: "Only administrators can review events." });
+    }
+
+    const eventId = Number(req.params.id);
+    const { approvalStatus } = req.body;
+    if (!Number.isInteger(eventId) || eventId <= 0) {
+      return res.status(400).json({ error: "Invalid event ID." });
+    }
+    if (approvalStatus !== "Approved" && approvalStatus !== "Rejected") {
+      return res.status(400).json({ error: "Status must be Approved or Rejected." });
+    }
+
+    const [result] = await db.query(
+      "UPDATE events SET approval_status = ? WHERE event_id = ?",
+      [approvalStatus, eventId],
+    );
+    if (result.affectedRows === 0) {
+      const [events] = await db.query(
+        "SELECT event_id FROM events WHERE event_id = ?",
+        [eventId],
+      );
+      if (events.length === 0) {
+        return res.status(404).json({ error: "Event not found." });
+      }
+    }
+    return res.json({ id: eventId, approvalStatus });
+  }),
+);
+
+router.get(
+  "/club/my-clubs",
+  asyncHandler(async (req, res) => {
+    const db = getPool();
+    const user = await getActiveAuthenticatedUser(req, db);
+    if (!user) {
+      return res.status(401).json({ error: "Sign in again to view your clubs." });
+    }
+    if (user.role !== "club_lead") {
+      return res.status(403).json({ error: "Only club leads can view this list." });
+    }
+
+    const [rows] = await db.query(
+      "SELECT club_id AS id, name FROM clubs WHERE lead_user_id = ? ORDER BY name",
+      [user.id],
+    );
+    res.json(rows);
   }),
 );
 
@@ -273,8 +455,54 @@ router.delete(
   "/events/:id",
   asyncHandler(async (req, res) => {
     const db = getPool();
-    await db.query("DELETE FROM events WHERE event_id = ?", [req.params.id]);
-    res.json({ deleted: Number(req.params.id) });
+    const user = await getActiveAuthenticatedUser(req, db);
+    if (!user) {
+      return res.status(401).json({ error: "Sign in again to remove an event." });
+    }
+    if (user.role !== "admin" && user.role !== "club_lead") {
+      return res.status(403).json({ error: "You cannot remove this event." });
+    }
+
+    const eventId = Number(req.params.id);
+    if (!Number.isInteger(eventId) || eventId <= 0) {
+      return res.status(400).json({ error: "Invalid event ID." });
+    }
+
+    const [events] = await db.query(
+      "SELECT club_id FROM events WHERE event_id = ?",
+      [eventId],
+    );
+    if (events.length === 0) {
+      return res.status(404).json({ error: "Event not found." });
+    }
+    if (user.role === "club_lead") {
+      const [clubs] = await db.query(
+        "SELECT club_id FROM clubs WHERE club_id = ? AND lead_user_id = ?",
+        [events[0].club_id, user.id],
+      );
+      if (clubs.length === 0) {
+        return res.status(403).json({ error: "You can only remove your own club events." });
+      }
+    }
+
+    const connection = await db.getConnection();
+    try {
+      await connection.beginTransaction();
+      await connection.query(
+        "DELETE FROM event_registrations WHERE event_id = ?",
+        [eventId],
+      );
+      await connection.query("DELETE FROM events WHERE event_id = ?", [
+        eventId,
+      ]);
+      await connection.commit();
+      res.json({ deleted: eventId });
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
   }),
 );
 
@@ -284,7 +512,7 @@ router.get(
     const { email } = req.query;
     const db = getPool();
     const params = [];
-    let where = "WHERE r.status = 'Registered'";
+    let where = "WHERE r.status = 'Registered' AND e.approval_status = 'Approved'";
     if (email) {
       where += " AND LOWER(r.attendee_email) = LOWER(?)";
       params.push(email.trim());
@@ -294,6 +522,7 @@ router.get(
               r.attendee_name AS name, r.attendee_email AS email,
               r.roll_no AS rollNo, r.note, r.registered_at AS registeredAt
          FROM event_registrations r
+         JOIN events e ON e.event_id = r.event_id
          ${where}
         ORDER BY r.registered_at DESC`,
       params,
@@ -307,7 +536,10 @@ router.post(
   asyncHandler(async (req, res) => {
     const eventId = Number(req.params.id);
     const { name, email, rollNo = "", note = "" } = req.body;
-    if (!name || !email) {
+    if (!Number.isInteger(eventId) || eventId <= 0) {
+      return res.status(400).json({ error: "A valid event ID is required." });
+    }
+    if (typeof name !== "string" || !name.trim() || typeof email !== "string" || !email.trim()) {
       return res.status(400).json({ error: "Name and email are required." });
     }
 
@@ -315,6 +547,19 @@ router.post(
     const connection = await db.getConnection();
     try {
       await connection.beginTransaction();
+      const [events] = await connection.query(
+        "SELECT approval_status FROM events WHERE event_id = ? FOR UPDATE",
+        [eventId],
+      );
+      if (events.length === 0) {
+        await connection.rollback();
+        return res.status(404).json({ error: "Event not found." });
+      }
+      if (events[0].approval_status !== "Approved") {
+        await connection.rollback();
+        return res.status(400).json({ error: "This event is not approved for registration." });
+      }
+
       const userId = await resolveUserIdByEmail(connection, email);
       const [result] = await connection.query(
         `INSERT INTO event_registrations (event_id, user_id, attendee_name, attendee_email, roll_no, note, status)
@@ -360,76 +605,103 @@ router.post(
 // ----------------------------------------------------------------------------
 router.get(
   "/marketplace",
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
     const db = getPool();
+    const user = await getActiveAuthenticatedUser(req, db);
     const [rows] = await db.query(
-      `SELECT m.item_id AS id, m.title, c.name AS category,
+      `SELECT m.item_id AS id, m.title, m.category,
               CAST(m.price AS UNSIGNED) AS price,
               m.item_condition AS \`condition\`,
               m.seller_name AS seller, m.image_url AS image,
-              m.description, m.status
+              m.description, m.status,
+              CASE WHEN m.seller_user_id = ? THEN 1 ELSE 0 END AS isOwner
          FROM marketplace_items m
-         JOIN categories c ON m.category_id = c.category_id
         WHERE m.status <> 'Removed'
         ORDER BY m.item_id DESC`,
+      [user?.id || 0],
     );
-    res.json(rows);
+    res.json(rows.map((row) => ({ ...row, isOwner: Boolean(row.isOwner) })));
   }),
 );
 
 router.post(
   "/marketplace",
   asyncHandler(async (req, res) => {
+    const db = getPool();
+    const user = await getActiveAuthenticatedUser(req, db);
+    if (!user) {
+      return res.status(401).json({ error: "Sign in again to publish a listing." });
+    }
+
     const {
       title,
       price,
       category = "Books",
       condition = "Good",
-      seller,
-      sellerEmail = "",
       image = "",
       description = "",
     } = req.body;
 
-    if (!title || !seller) {
-      return res.status(400).json({ error: "Title and seller are required." });
+    if (typeof title !== "string" || !title.trim()) {
+      return res.status(400).json({ error: "A listing title is required." });
+    }
+    if (price === "" || price === null || price === undefined || !Number.isFinite(Number(price)) || Number(price) < 0) {
+      return res.status(400).json({ error: "Enter a valid non-negative price." });
+    }
+    if (typeof category !== "string" || typeof condition !== "string") {
+      return res.status(400).json({ error: "Choose a valid category and condition." });
+    }
+    if (!["New", "Like New", "Good", "Fair"].includes(condition.trim())) {
+      return res.status(400).json({ error: "Choose a valid item condition." });
     }
 
-    const db = getPool();
     const connection = await db.getConnection();
     try {
       await connection.beginTransaction();
-      const categoryId = await resolveCategoryId(
-        connection,
-        "marketplace",
-        category,
+      const [users] = await connection.query(
+        `SELECT user_id, first_name, last_name
+           FROM users
+          WHERE user_id = ? AND status = 'Active'
+          LIMIT 1`,
+        [user.id],
       );
-      const sellerUserId = await resolveUserIdByEmail(connection, sellerEmail);
+      const seller = users[0];
+      if (!seller) {
+        await connection.rollback();
+        return res.status(401).json({ error: "Your active account was not found." });
+      }
+
+      const sellerName = `${seller.first_name} ${seller.last_name}`.trim() || "Campus member";
+      const normalizedCategory = category.trim() || "Books";
+      const numericPrice = Number(price);
+      const imageUrl = typeof image === "string" ? image.trim() : "";
+      const descriptionText = typeof description === "string" ? description.trim() : "";
       const [result] = await connection.query(
-        `INSERT INTO marketplace_items (seller_user_id, seller_name, category_id, title, price, item_condition, image_url, description)
+        `INSERT INTO marketplace_items (seller_user_id, seller_name, category, title, price, item_condition, image_url, description)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          sellerUserId,
-          seller.trim(),
-          categoryId,
+          seller.user_id,
+          sellerName,
+          normalizedCategory,
           title.trim(),
-          Number(price) || 0,
+          numericPrice,
           condition.trim(),
-          image?.trim() || null,
-          description?.trim() || null,
+          imageUrl || null,
+          descriptionText || null,
         ],
       );
       await connection.commit();
       res.status(201).json({
         id: result.insertId,
         title: title.trim(),
-        category,
-        price: Number(price) || 0,
+        category: normalizedCategory,
+        price: numericPrice,
         condition: condition.trim(),
-        seller: seller.trim(),
-        image: image?.trim() || "",
-        description: description?.trim() || "",
+        seller: sellerName,
+        image: imageUrl,
+        description: descriptionText,
         status: "Available",
+        isOwner: true,
       });
     } catch (error) {
       await connection.rollback();
@@ -444,22 +716,61 @@ router.post(
   "/marketplace/:id/inquire",
   asyncHandler(async (req, res) => {
     const itemId = Number(req.params.id);
-    const { buyerName = "Campus Student", buyerEmail = "", message = "" } =
-      req.body;
+    if (!Number.isInteger(itemId) || itemId <= 0) {
+      return res.status(400).json({ error: "A valid marketplace listing is required." });
+    }
+
     const db = getPool();
+    const user = await getActiveAuthenticatedUser(req, db);
+    if (!user) {
+      return res.status(401).json({ error: "Sign in again to contact the seller." });
+    }
+
     const connection = await db.getConnection();
     try {
       await connection.beginTransaction();
-      const buyerUserId = await resolveUserIdByEmail(connection, buyerEmail);
+      const [buyers] = await connection.query(
+        `SELECT user_id, first_name, last_name, email
+           FROM users
+          WHERE user_id = ? AND status = 'Active'
+          LIMIT 1`,
+        [user.id],
+      );
+      const buyer = buyers[0];
+      if (!buyer) {
+        await connection.rollback();
+        return res.status(401).json({ error: "Your active account was not found." });
+      }
+
+      const [items] = await connection.query(
+        `SELECT seller_user_id, status
+           FROM marketplace_items
+          WHERE item_id = ?
+          LIMIT 1
+          FOR UPDATE`,
+        [itemId],
+      );
+      const item = items[0];
+      if (!item || item.status === "Removed") {
+        await connection.rollback();
+        return res.status(404).json({ error: "This marketplace listing is unavailable." });
+      }
+      if (Number(item.seller_user_id) === Number(buyer.user_id)) {
+        await connection.rollback();
+        return res.status(400).json({ error: "You cannot contact yourself about your own listing." });
+      }
+
+      const message = typeof req.body.message === "string" ? req.body.message.trim() : "";
+      const buyerName = `${buyer.first_name} ${buyer.last_name}`.trim() || "Campus member";
       const [result] = await connection.query(
         `INSERT INTO marketplace_inquiries (item_id, buyer_user_id, buyer_name, buyer_email, message)
          VALUES (?, ?, ?, ?, ?)`,
         [
           itemId,
-          buyerUserId,
+          buyer.user_id,
           buyerName.trim(),
-          buyerEmail?.trim() || null,
-          message?.trim() || "Interested in purchasing this item.",
+          buyer.email,
+          message || "Interested in purchasing this item.",
         ],
       );
       await connection.commit();
@@ -473,6 +784,45 @@ router.post(
   }),
 );
 
+router.delete(
+  "/marketplace/:id",
+  asyncHandler(async (req, res) => {
+    const itemId = Number(req.params.id);
+    if (!Number.isInteger(itemId) || itemId <= 0) {
+      return res.status(400).json({ error: "A valid marketplace listing is required." });
+    }
+
+    const db = getPool();
+    const user = await getActiveAuthenticatedUser(req, db);
+    if (!user) {
+      return res.status(401).json({ error: "Sign in again to remove a listing." });
+    }
+
+    const [result] = await db.query(
+      `UPDATE marketplace_items
+          SET status = 'Removed'
+        WHERE item_id = ? AND seller_user_id = ? AND status <> 'Removed'`,
+      [itemId, user.id],
+    );
+    if (result.affectedRows > 0) {
+      return res.json({ id: itemId, status: "Removed" });
+    }
+
+    const [items] = await db.query(
+      "SELECT seller_user_id, status FROM marketplace_items WHERE item_id = ? LIMIT 1",
+      [itemId],
+    );
+    const item = items[0];
+    if (!item) {
+      return res.status(404).json({ error: "Marketplace listing not found." });
+    }
+    if (Number(item.seller_user_id) !== Number(user.id)) {
+      return res.status(403).json({ error: "You can only remove your own listing." });
+    }
+    return res.json({ id: itemId, status: "Removed" });
+  }),
+);
+
 // ----------------------------------------------------------------------------
 // Lost & Found
 // ----------------------------------------------------------------------------
@@ -481,11 +831,10 @@ router.get(
   asyncHandler(async (_req, res) => {
     const db = getPool();
     const [rows] = await db.query(
-      `SELECT l.report_id AS id, l.item_name AS item, c.name AS category,
+      `SELECT l.report_id AS id, l.item_name AS item, l.category,
               l.location, DATE_FORMAT(l.report_date, '%Y-%m-%d') AS date,
               l.status, l.image_url AS image, l.description, l.resolved_at AS resolvedAt
          FROM lost_found_reports l
-         JOIN categories c ON l.category_id = c.category_id
         ORDER BY l.report_id DESC`,
     );
     res.json(rows);
@@ -500,7 +849,6 @@ router.post(
       category = "Accessories",
       location,
       date,
-      status = "Lost",
       description = "",
       image = "",
       reporterEmail = "",
@@ -515,22 +863,16 @@ router.post(
     const connection = await db.getConnection();
     try {
       await connection.beginTransaction();
-      const categoryId = await resolveCategoryId(
-        connection,
-        "lost_found",
-        category,
-      );
       const reporterId = await resolveUserIdByEmail(connection, reporterEmail);
       const [result] = await connection.query(
-        `INSERT INTO lost_found_reports (reporter_user_id, category_id, item_name, location, report_date, status, image_url, description)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO lost_found_reports (reporter_user_id, category, item_name, location, report_date, status, image_url, description)
+         VALUES (?, ?, ?, ?, ?, 'Lost', ?, ?)`,
         [
           reporterId,
-          categoryId,
+          category.trim(),
           item.trim(),
           location.trim(),
           reportDate,
-          status.trim(),
           image?.trim() || null,
           description?.trim() || null,
         ],
@@ -542,7 +884,7 @@ router.post(
         category,
         location: location.trim(),
         date: reportDate,
-        status: status.trim(),
+        status: "Lost",
         description: description?.trim() || "",
         image: image?.trim() || "",
       });
@@ -558,132 +900,185 @@ router.post(
 router.patch(
   "/lost-and-found/:id/status",
   asyncHandler(async (req, res) => {
+    const reportId = Number(req.params.id);
     const { status } = req.body;
-    if (!status) {
-      return res.status(400).json({ error: "Status is required." });
+    if (!Number.isInteger(reportId) || reportId <= 0) {
+      return res.status(400).json({ error: "Invalid report ID." });
+    }
+    if (status !== "Lost" && status !== "Found") {
+      return res.status(400).json({ error: "Status must be Lost or Found." });
     }
     const db = getPool();
-    await db.query(
+    const [result] = await db.query(
       "UPDATE lost_found_reports SET status = ? WHERE report_id = ?",
-      [status, req.params.id],
+      [status, reportId],
     );
-    res.json({ id: Number(req.params.id), status });
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ error: "Lost-and-found report not found." });
+    }
+    return res.json({ id: reportId, status });
+  }),
+);
+
+router.delete(
+  "/lost-and-found/:id",
+  asyncHandler(async (req, res) => {
+    const reportId = Number(req.params.id);
+    if (!Number.isInteger(reportId) || reportId <= 0) {
+      return res.status(400).json({ error: "Invalid report ID." });
+    }
+
+    const db = getPool();
+    const [result] = await db.query(
+      "DELETE FROM lost_found_reports WHERE report_id = ?",
+      [reportId],
+    );
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ error: "Lost-and-found report not found." });
+    }
+    return res.json({ id: reportId });
   }),
 );
 
 // ----------------------------------------------------------------------------
-// Skill Exchange (Normalized 1NF/3NF via skill_exchange_post_skills + skills)
+// Skill Exchange
 // ----------------------------------------------------------------------------
 router.get(
   "/skill-exchange",
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
     const db = getPool();
+    const user = await getActiveAuthenticatedUser(req, db);
     const [posts] = await db.query(
-      `SELECT p.post_id AS id, p.person_name,
-              COALESCE(CAST(p.level_rating AS CHAR), 'N/A') AS level_rating,
-              p.level, p.image_url AS imageUrl, p.description,
-              p.email, p.linkedin_handle AS linkedin
+      `SELECT p.post_id AS id,
+              COALESCE(CONCAT(u.first_name, ' ', u.last_name), p.person_name) AS person_name,
+              p.skills, p.image_url AS imageUrl, p.description,
+              CASE WHEN p.user_id = ? THEN 1 ELSE 0 END AS isOwner
          FROM skill_exchange_posts p
+         LEFT JOIN users u ON p.user_id = u.user_id
         ORDER BY p.post_id DESC`,
+      [user?.id || 0],
     );
-
-    const [skillRows] = await db.query(
-      `SELECT ps.post_id, s.name
-         FROM skill_exchange_post_skills ps
-         JOIN skills s ON ps.skill_id = s.skill_id
-        ORDER BY ps.post_id, s.skill_id`,
-    );
-
-    const skillsByPost = new Map();
-    for (const row of skillRows) {
-      if (!skillsByPost.has(row.post_id)) {
-        skillsByPost.set(row.post_id, []);
-      }
-      skillsByPost.get(row.post_id).push(row.name);
-    }
 
     res.json(
       posts.map((post) => ({
         ...post,
-        skills: skillsByPost.get(post.id) || [],
+        skills: typeof post.skills === "string" ? JSON.parse(post.skills) : post.skills,
+        isOwner: Boolean(post.isOwner),
       })),
     );
+  }),
+);
+
+router.delete(
+  "/skill-exchange/:id",
+  asyncHandler(async (req, res) => {
+    const postId = Number(req.params.id);
+    if (!Number.isInteger(postId) || postId <= 0) {
+      return res.status(400).json({ error: "A valid skill post is required." });
+    }
+
+    const db = getPool();
+    const user = await getActiveAuthenticatedUser(req, db);
+    if (!user) {
+      return res.status(401).json({ error: "Sign in again to remove a skill post." });
+    }
+
+    const [result] = await db.query(
+      "DELETE FROM skill_exchange_posts WHERE post_id = ? AND user_id = ?",
+      [postId, user.id],
+    );
+    if (result.affectedRows > 0) {
+      return res.json({ id: postId });
+    }
+
+    const [posts] = await db.query(
+      "SELECT user_id FROM skill_exchange_posts WHERE post_id = ? LIMIT 1",
+      [postId],
+    );
+    if (posts.length === 0) {
+      return res.status(404).json({ error: "Skill post not found." });
+    }
+    return res.status(403).json({ error: "You can only remove your own skill post." });
   }),
 );
 
 router.post(
   "/skill-exchange",
   asyncHandler(async (req, res) => {
+    const userId = getAuthenticatedUserId(req);
+    if (!userId) {
+      return res.status(401).json({ error: "Sign in again to publish a skill post." });
+    }
+
     const {
-      person_name,
       skills = [],
-      level = "Easy",
-      level_rating,
       description = "",
-      email = "",
-      linkedin = "",
       imageUrl = "",
     } = req.body;
 
-    if (!person_name || !Array.isArray(skills) || skills.length === 0) {
+    if (!Array.isArray(skills)) {
       return res
         .status(400)
-        .json({ error: "Person name and at least one skill are required." });
+        .json({ error: "Add at least one skill to your post." });
+    }
+    const skillNames = skills
+      .filter((skill) => typeof skill === "string")
+      .map((skill) => skill.trim())
+      .filter(Boolean);
+    if (skillNames.length === 0) {
+      return res
+        .status(400)
+        .json({ error: "Add at least one skill to your post." });
     }
 
-    const numericRating =
-      level_rating && level_rating !== "N/A" ? Number(level_rating) : null;
+    const descriptionText =
+      typeof description === "string" ? description.trim() : "";
+    const image = typeof imageUrl === "string" ? imageUrl.trim() : "";
+    if (descriptionText.length > 255 || image.length > 600) {
+      return res.status(400).json({ error: "Skill post details are too long." });
+    }
 
     const db = getPool();
     const connection = await db.getConnection();
     try {
       await connection.beginTransaction();
-      const userId = await resolveUserIdByEmail(connection, email);
+      const [users] = await connection.query(
+        `SELECT user_id, first_name, last_name, linkedin_handle
+           FROM users
+          WHERE user_id = ? AND status = 'Active'
+          LIMIT 1`,
+        [userId],
+      );
+      const user = users[0];
+      if (!user) {
+        await connection.rollback();
+        return res.status(404).json({ error: "Your active account was not found." });
+      }
+
+      const personName = `${user.first_name} ${user.last_name}`.trim();
       const [postResult] = await connection.query(
-        `INSERT INTO skill_exchange_posts (user_id, person_name, email, linkedin_handle, level, level_rating, description, image_url)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO skill_exchange_posts
+           (user_id, person_name, skills, description, image_url)
+         VALUES (?, ?, ?, ?, ?)`,
         [
-          userId,
-          person_name.trim(),
-          email?.trim() || null,
-          linkedin?.trim() || null,
-          level.trim(),
-          numericRating,
-          description?.trim() || null,
-          imageUrl?.trim() || null,
+          user.user_id,
+          personName,
+          JSON.stringify(skillNames),
+          descriptionText || null,
+          image || null,
         ],
       );
       const postId = postResult.insertId;
 
-      for (const rawSkill of skills) {
-        const skillName = rawSkill.trim();
-        if (!skillName) continue;
-        await connection.query("INSERT IGNORE INTO skills (name) VALUES (?)", [
-          skillName,
-        ]);
-        const [skillRow] = await connection.query(
-          "SELECT skill_id FROM skills WHERE name = ? LIMIT 1",
-          [skillName],
-        );
-        if (skillRow[0]) {
-          await connection.query(
-            "INSERT IGNORE INTO skill_exchange_post_skills (post_id, skill_id) VALUES (?, ?)",
-            [postId, skillRow[0].skill_id],
-          );
-        }
-      }
-
       await connection.commit();
-      res.status(201).json({
+      return res.status(201).json({
         id: postId,
-        person_name: person_name.trim(),
-        skills,
-        level: level.trim(),
-        level_rating: numericRating !== null ? String(numericRating) : "N/A",
-        description: description?.trim() || "",
-        email: email?.trim() || "",
-        linkedin: linkedin?.trim() || "",
-        imageUrl: imageUrl?.trim() || "",
+        person_name: personName,
+        skills: skillNames,
+        description: descriptionText,
+        linkedin: user.linkedin_handle || "",
+        imageUrl: image,
+        isOwner: true,
       });
     } catch (error) {
       await connection.rollback();
@@ -694,27 +1089,125 @@ router.post(
   }),
 );
 
+router.get(
+  "/skill-exchange/notifications",
+  asyncHandler(async (req, res) => {
+    const userId = getAuthenticatedUserId(req);
+    if (!userId) {
+      return res.status(401).json({ error: "Sign in again to view notifications." });
+    }
+
+    const db = getPool();
+    const [rows] = await db.query(
+      `SELECT r.request_id AS id, r.post_id AS postId, r.status, r.message,
+              DATE_FORMAT(r.created_at, '%Y-%m-%d %H:%i:%s') AS createdAt,
+              COALESCE(CONCAT(requester.first_name, ' ', requester.last_name), 'Campus member') AS requesterName,
+              COALESCE(requester.email, r.requester_email) AS requesterEmail,
+              requester.phone AS requesterPhone, p.skills AS postSkills
+         FROM skill_exchange_requests r
+         JOIN skill_exchange_posts p ON r.post_id = p.post_id
+         JOIN users recipient ON p.user_id = recipient.user_id
+         LEFT JOIN users requester ON r.requester_user_id = requester.user_id
+        WHERE recipient.user_id = ? AND recipient.status = 'Active'
+          AND r.status = 'Sent'
+        ORDER BY r.created_at DESC
+        LIMIT 50`,
+      [userId],
+    );
+    res.json(
+      rows.map((row) => ({
+        ...row,
+        postSkills:
+          typeof row.postSkills === "string"
+            ? JSON.parse(row.postSkills)
+            : row.postSkills,
+      })),
+    );
+  }),
+);
+
 router.post(
   "/skill-exchange/:id/connect",
   asyncHandler(async (req, res) => {
     const postId = Number(req.params.id);
-    const { requesterEmail = "", message = "Interested in a skill exchange session." } =
-      req.body;
+    const requesterId = getAuthenticatedUserId(req);
+    if (!Number.isInteger(postId) || postId <= 0) {
+      return res.status(400).json({ error: "A valid skill post is required." });
+    }
+    if (!requesterId) {
+      return res.status(401).json({ error: "Sign in again to connect." });
+    }
+
     const db = getPool();
     const connection = await db.getConnection();
     try {
       await connection.beginTransaction();
-      const requesterId = await resolveUserIdByEmail(
-        connection,
-        requesterEmail,
+      const [requesters] = await connection.query(
+        `SELECT user_id, email
+           FROM users
+          WHERE user_id = ? AND status = 'Active'
+          LIMIT 1`,
+        [requesterId],
       );
+      const requester = requesters[0];
+      if (!requester) {
+        await connection.rollback();
+        return res.status(404).json({ error: "Your active account was not found." });
+      }
+
+      const [posts] = await connection.query(
+        `SELECT p.post_id, p.user_id, u.first_name, u.last_name, u.email,
+                u.phone, u.status, u.linkedin_handle
+           FROM skill_exchange_posts p
+           JOIN users u ON p.user_id = u.user_id
+          WHERE p.post_id = ?
+          LIMIT 1
+          FOR UPDATE`,
+        [postId],
+      );
+      const postOwner = posts[0];
+      if (!postOwner || postOwner.status !== "Active") {
+        await connection.rollback();
+        return res.status(404).json({ error: "This skill exchange post is unavailable." });
+      }
+      if (postOwner.user_id === requester.user_id) {
+        await connection.rollback();
+        return res.status(400).json({ error: "You cannot connect to your own post." });
+      }
+
+      const [existingRequests] = await connection.query(
+        `SELECT request_id
+           FROM skill_exchange_requests
+          WHERE post_id = ? AND requester_user_id = ? AND status = 'Sent'
+          LIMIT 1`,
+        [postId, requester.user_id],
+      );
+      if (existingRequests.length > 0) {
+        await connection.rollback();
+        return res.status(409).json({ error: "You already sent a request for this post." });
+      }
+
       const [result] = await connection.query(
         `INSERT INTO skill_exchange_requests (post_id, requester_user_id, requester_email, message)
          VALUES (?, ?, ?, ?)`,
-        [postId, requesterId, requesterEmail?.trim() || null, message.trim()],
+        [
+          postId,
+          requester.user_id,
+          requester.email,
+          "Interested in a skill exchange session.",
+        ],
       );
       await connection.commit();
-      res.status(201).json({ requestId: result.insertId, postId });
+      return res.status(201).json({
+        requestId: result.insertId,
+        postId,
+        contact: {
+          name: `${postOwner.first_name} ${postOwner.last_name}`.trim(),
+          email: postOwner.email,
+          phone: postOwner.phone,
+          linkedin: postOwner.linkedin_handle || "",
+        },
+      });
     } catch (error) {
       await connection.rollback();
       throw error;
@@ -732,15 +1225,146 @@ router.get(
   asyncHandler(async (_req, res) => {
     const db = getPool();
     const [rows] = await db.query(
-      `SELECT cl.club_id AS id, cl.name, c.name AS category,
-              cl.member_count AS members, cl.lead_name AS lead,
+      `SELECT cl.club_id AS id, cl.name, cl.category,
+              cl.member_count AS members, cl.lead_name AS \`lead\`,
               cl.tagline, cl.description, cl.contact_email AS email,
               cl.location, cl.status
          FROM clubs cl
-         JOIN categories c ON cl.category_id = c.category_id
         ORDER BY cl.club_id ASC`,
     );
     res.json(rows);
+  }),
+);
+
+router.get(
+  "/clubs/leads",
+  asyncHandler(async (_req, res) => {
+    const db = getPool();
+    const [rows] = await db.query(
+      `SELECT user_id AS id, CONCAT(first_name, ' ', last_name) AS name, email
+         FROM users
+        WHERE role = 'club_lead' AND status = 'Active'
+        ORDER BY first_name ASC, last_name ASC`,
+    );
+    res.json(rows);
+  }),
+);
+
+router.post(
+  "/clubs",
+  asyncHandler(async (req, res) => {
+    const {
+      name,
+      category = "General",
+      leadUserId,
+      tagline = "",
+      description = "",
+      email = "",
+      location = "",
+    } = req.body;
+
+    const clubName = typeof name === "string" ? name.trim() : "";
+    const clubCategory =
+      typeof category === "string" ? category.trim() : "";
+    const leadId = Number(leadUserId);
+    if (!clubName || !clubCategory || !Number.isInteger(leadId) || leadId <= 0) {
+      return res.status(400).json({
+        error: "Club name, category, and an active club lead are required.",
+      });
+    }
+
+    const db = getPool();
+    const [leadRows] = await db.query(
+      `SELECT user_id, CONCAT(first_name, ' ', last_name) AS name, email
+         FROM users
+        WHERE user_id = ? AND role = 'club_lead' AND status = 'Active'
+        LIMIT 1`,
+      [leadId],
+    );
+    const lead = leadRows[0];
+    if (!lead) {
+      return res.status(400).json({
+        error: "Choose an active, registered club lead.",
+      });
+    }
+
+    const taglineText = typeof tagline === "string" ? tagline.trim() : "";
+    const descriptionText =
+      typeof description === "string" ? description.trim() : "";
+    const contactEmail =
+      typeof email === "string" && email.trim()
+        ? email.trim()
+        : lead.email;
+    const clubLocation = typeof location === "string" ? location.trim() : "";
+
+    if (
+      clubName.length > 120 ||
+      clubCategory.length > 64 ||
+      taglineText.length > 200 ||
+      contactEmail.length > 160 ||
+      clubLocation.length > 160
+    ) {
+      return res.status(400).json({
+        error: "One or more club fields exceed the allowed length.",
+      });
+    }
+
+    try {
+      const [result] = await db.query(
+        `INSERT INTO clubs
+           (name, category, lead_user_id, lead_name, tagline, description,
+            contact_email, location, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Active')`,
+        [
+          clubName,
+          clubCategory,
+          lead.user_id,
+          lead.name,
+          taglineText || null,
+          descriptionText || null,
+          contactEmail,
+          clubLocation || null,
+        ],
+      );
+      return res.status(201).json({
+        id: result.insertId,
+        name: clubName,
+        category: clubCategory,
+        members: 0,
+        lead: lead.name,
+        tagline: taglineText,
+        description: descriptionText,
+        email: contactEmail,
+        location: clubLocation,
+        status: "Active",
+      });
+    } catch (error) {
+      if (error.code === "ER_DUP_ENTRY") {
+        return res
+          .status(409)
+          .json({ error: "A club with that name already exists." });
+      }
+      throw error;
+    }
+  }),
+);
+
+router.delete(
+  "/clubs/:id",
+  asyncHandler(async (req, res) => {
+    const clubId = Number(req.params.id);
+    if (!Number.isInteger(clubId) || clubId <= 0) {
+      return res.status(400).json({ error: "Invalid club ID." });
+    }
+
+    const db = getPool();
+    const [result] = await db.query("DELETE FROM clubs WHERE club_id = ?", [
+      clubId,
+    ]);
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ error: "Club not found." });
+    }
+    return res.json({ id: clubId });
   }),
 );
 
@@ -822,13 +1446,11 @@ router.get(
     const db = getPool();
     const [rows] = await db.query(
       `SELECT u.user_id AS id, CONCAT(u.first_name, ' ', u.last_name) AS name,
-              u.email, COALESCE(sp.program_name, 'B.Tech CSE') AS course,
-              CONCAT('Year ', COALESCE(sp.study_year, 1)) AS year,
+            u.email, COALESCE(u.program_name, '') AS course,
+            CASE WHEN u.study_year IS NULL THEN '' ELSE CONCAT('Year ', u.study_year) END AS year,
               u.status
          FROM users u
-         JOIN roles r ON u.role_id = r.role_id
-         LEFT JOIN student_profiles sp ON u.user_id = sp.user_id
-        WHERE r.role_code = 'student'
+        WHERE u.role = 'student'
         ORDER BY u.user_id ASC`,
     );
     res.json(rows);
@@ -849,21 +1471,21 @@ router.patch(
 );
 
 // ----------------------------------------------------------------------------
-// User Profile & Admin Overview (Includes Trigger-Populated Audit Logs)
+// User Profile & Admin Overview
 // ----------------------------------------------------------------------------
 router.get(
   "/profile",
   asyncHandler(async (req, res) => {
-    const email = req.query.email || "tejan.sharma@campus.edu";
+    const email = req.query.email;
+    if (!email) return res.status(400).json({ error: "Email is required." });
     const db = getPool();
     const [rows] = await db.query(
       `SELECT u.user_id AS id, CONCAT(u.first_name, ' ', u.last_name) AS name,
               u.email, u.phone, u.avatar_initials AS avatar,
-              sp.headline AS subtitle, sp.about, sp.location,
-              sp.events_joined_count AS eventsJoined,
-              sp.skills_shared_count AS skillsShared
+              u.headline AS subtitle, u.about, u.location,
+              u.events_joined_count AS eventsJoined,
+              u.skills_shared_count AS skillsShared
          FROM users u
-         LEFT JOIN student_profiles sp ON u.user_id = sp.user_id
         WHERE LOWER(u.email) = LOWER(?)
         LIMIT 1`,
       [email.trim()],
@@ -901,10 +1523,8 @@ router.put(
         [firstName, lastName, userId],
       );
       await connection.query(
-        `INSERT INTO student_profiles (user_id, headline, about)
-         VALUES (?, ?, ?)
-         ON DUPLICATE KEY UPDATE headline = VALUES(headline), about = VALUES(about)`,
-        [userId, subtitle || "", about || ""],
+        "UPDATE users SET headline = ?, about = ? WHERE user_id = ?",
+        [subtitle || "", about || "", userId],
       );
       await connection.commit();
       res.json({ id: userId, name, email, subtitle, about });
@@ -923,20 +1543,13 @@ router.get(
     const db = getPool();
     const [[counts]] = await db.query(
       `SELECT
-        (SELECT COUNT(*) FROM users u JOIN roles r ON u.role_id = r.role_id WHERE r.role_code = 'student' AND u.status = 'Active') AS activeStudents,
+        (SELECT COUNT(*) FROM users WHERE role = 'student' AND status = 'Active') AS activeStudents,
         (SELECT COUNT(*) FROM events) AS totalEvents,
         (SELECT COUNT(*) FROM events WHERE approval_status = 'Pending') AS pendingEvents,
         (SELECT COUNT(*) FROM lost_found_reports WHERE status = 'Lost') AS openLostReports,
         (SELECT COUNT(*) FROM clubs WHERE status = 'Pending') AS pendingClubs`,
     );
-    const [auditLogs] = await db.query(
-      `SELECT audit_id AS id, table_name AS tableName, action, actor_info AS actor,
-              details, created_at AS createdAt
-         FROM audit_logs
-        ORDER BY audit_id DESC
-        LIMIT 8`,
-    );
-    res.json({ counts, auditLogs });
+    res.json({ counts });
   }),
 );
 

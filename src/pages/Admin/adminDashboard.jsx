@@ -4,47 +4,46 @@ import {
   Activity,
   ArrowRight,
   CalendarDays,
-  CheckCircle2,
   Flag,
   Users,
 } from "lucide-react";
-import { EVENTS } from "../../data/events";
-import { LostandFound } from "../../data/lostandfound";
 import { api } from "../../services/api";
 
 export function AdminDashboard() {
   const [overview, setOverview] = useState(null);
+  const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
-    api.getAdminOverview().then(setOverview).catch(() => {});
+    api.getAdminOverview().then(setOverview).catch((error) => {
+      setLoadError(error.message);
+    });
   }, []);
 
   const counts = overview?.counts;
+  const savedUser = JSON.parse(localStorage.getItem("campus-hub-user") || "{}");
   const metrics = [
     {
       label: "Active students",
-      value: counts ? String(counts.activeStudents) : "1,248",
-      change: "+8.4% this month",
+      value: counts ? String(counts.activeStudents) : "—",
+      change: counts ? "Current directory" : "No live data available",
       icon: Users,
     },
     {
       label: "Upcoming events",
-      value: counts ? counts.totalEvents : EVENTS.length,
-      change: "Across 6 categories",
+      value: counts ? String(counts.totalEvents) : "—",
+      change: counts ? "Current event listings" : "No live data available",
       icon: CalendarDays,
     },
     {
       label: "Open reports",
-      value: counts
-        ? counts.openLostReports
-        : LostandFound.filter((item) => item.status === "Lost").length,
-      change: "Needs review",
+      value: counts ? String(counts.openLostReports) : "—",
+      change: counts ? "Current lost reports" : "No live data available",
       icon: Flag,
     },
     {
       label: "Platform health",
-      value: "99.8%",
-      change: "All systems operational",
+      value: "—",
+      change: "Health monitoring unavailable",
       icon: Activity,
     },
   ];
@@ -53,13 +52,11 @@ export function AdminDashboard() {
       <section className="admin-welcome">
         <div>
           <p className="eyebrow">Campus operations</p>
-          <h1>Good morning, Alex.</h1>
+          <h1>Welcome{savedUser.name ? `, ${savedUser.name}` : ""}.</h1>
           <p>Here is what is happening across Campus Hub today.</p>
         </div>
-        <div className="admin-status">
-          <CheckCircle2 size={18} /> All systems operational
-        </div>
       </section>
+      {loadError && <p className="page-notice" role="alert">Unable to load the admin overview: {loadError}</p>}
       <section className="admin-metric-grid">
         {metrics.map(({ label, value, change, icon: Icon }) => (
           <article className="admin-metric-card" key={label}>
@@ -76,8 +73,8 @@ export function AdminDashboard() {
         <section className="admin-panel">
           <div className="admin-panel-heading">
             <div>
-              <p className="eyebrow">Needs attention</p>
-              <h2>Today’s admin queue</h2>
+              <p className="eyebrow">Administration</p>
+              <h2>Management shortcuts</h2>
             </div>
             <Link to="/admin/students">
               View directory <ArrowRight size={15} />
@@ -85,28 +82,28 @@ export function AdminDashboard() {
           </div>
           <div className="admin-queue-list">
             <div>
-              <span className="admin-queue-number">08</span>
+              <span className="admin-queue-number"><Users size={18} /></span>
               <div>
-                <h3>Posts waiting for moderation</h3>
-                <p>Review marketplace and community reports.</p>
+                <h3>Students</h3>
+                <p>Review the campus student directory.</p>
               </div>
-              <Link to="/admin/lost-and-found">Review</Link>
+              <Link to="/admin/students">Open</Link>
             </div>
             <div>
-              <span className="admin-queue-number">05</span>
+              <span className="admin-queue-number"><CalendarDays size={18} /></span>
               <div>
-                <h3>Events needing approval</h3>
-                <p>Check details before they become visible to students.</p>
+                <h3>Events</h3>
+                <p>Review campus event listings.</p>
               </div>
               <Link to="/admin/events">Open</Link>
             </div>
             <div>
-              <span className="admin-queue-number">12</span>
+              <span className="admin-queue-number"><Flag size={18} /></span>
               <div>
-                <h3>New club applications</h3>
-                <p>Verify club leads and approve their profiles.</p>
+                <h3>Lost &amp; Found</h3>
+                <p>Review reports submitted by students.</p>
               </div>
-              <Link to="/admin/clubs">Manage</Link>
+              <Link to="/admin/lost-and-found">Open</Link>
             </div>
           </div>
         </section>
@@ -118,18 +115,7 @@ export function AdminDashboard() {
             </div>
           </div>
           <div className="admin-activity-list">
-            <p>
-              <b>Career Development Cell</b> published a new event{" "}
-              <span>18 min ago</span>
-            </p>
-            <p>
-              <b>Rohan Gupta</b> joined the Tech Club directory{" "}
-              <span>42 min ago</span>
-            </p>
-            <p>
-              <b>Lost wallet report</b> was marked as resolved{" "}
-              <span>1 hr ago</span>
-            </p>
+            <p>No recent activity is available.</p>
           </div>
         </section>
       </div>

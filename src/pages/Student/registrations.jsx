@@ -7,22 +7,12 @@ import {
   Search,
   Users,
 } from "lucide-react";
+import { ImageWithFallback } from "../../components/ImageWithFallback";
 import { EventRegistrationModal } from "../../components/modal";
-import { EVENTS } from "../../data/events";
-import { DEFAULT_USER } from "../../data/users";
 import { api } from "../../services/api";
-
-const STORAGE_KEY = "campus-hub-registrations";
-
-function loadRegistrations() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch {
-    return {};
-  }
-  return {};
-}
+import { Pagination } from "../../components/Pagination";
+import { usePagination } from "../../hooks/usePagination";
+import { SkeletonGrid } from "../../components/Skeletons";
 
 function formatDate(iso) {
   return new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", {
@@ -33,37 +23,68 @@ function formatDate(iso) {
 }
 
 export function Registrations() {
-  const [events, setEvents] = useState(EVENTS);
+  const [currentUser] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("campus-hub-user") || "{}");
+    } catch {
+      return {};
+    }
+  });
+  const [events, setEvents] = useState([]);
   const [activeCategory, setActiveCategory] = useState("All");
   const [search, setSearch] = useState("");
-  const [registrations, setRegistrations] = useState(loadRegistrations);
+  const [registrations, setRegistrations] = useState({});
   const [selectedEvent, setSelectedEvent] = useState(null);
+  const [loadError, setLoadError] = useState("");
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    const savedUser = JSON.parse(localStorage.getItem("campus-hub-user") || "{}");
-    const email = savedUser.email || DEFAULT_USER.email;
-    api.getEvents().then(setEvents).catch(() => {});
+    let isMounted = true;
     api
-      .getRegistrations(email)
+      .getEvents()
       .then((rows) => {
-        const mapped = {};
-        for (const row of rows) {
-          mapped[row.eventId] = row;
-        }
-        setRegistrations(mapped);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(mapped));
+        if (isMounted) setEvents(rows);
       })
-      .catch(() => {});
-  }, []);
+      .catch((error) => {
+        if (isMounted) setLoadError(error.message);
+      })
+      .finally(() => {
+        if (isMounted) setIsLoading(false);
+      });
+    if (currentUser.email) {
+      api
+        .getRegistrations(currentUser.email)
+        .then((rows) => {
+          if (!isMounted) return;
+          const mapped = {};
+          for (const row of rows) {
+            mapped[row.eventId] = row;
+          }
+          setRegistrations(mapped);
+        })
+        .catch((error) => {
+          if (isMounted) setLoadError(error.message);
+        });
+    }
+
+    return () => {
+      isMounted = false;
+    };
+  }, [currentUser.email]);
+
+  const approvedEvents = useMemo(
+    () => events.filter((event) => event.approvalStatus === "Approved"),
+    [events],
+  );
 
   const categories = useMemo(
-    () => ["All", ...new Set(events.map((event) => event.category))],
-    [events],
+    () => ["All", ...new Set(approvedEvents.map((event) => event.category))],
+    [approvedEvents],
   );
 
   const filteredEvents = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return events
+    return approvedEvents
       .filter((event) => {
         const matchesCategory =
           activeCategory === "All" || event.category === activeCategory;
@@ -74,7 +95,12 @@ export function Registrations() {
         return matchesCategory && matchesSearch;
       })
       .sort((a, b) => new Date(a.date) - new Date(b.date));
-  }, [events, activeCategory, search]);
+  }, [approvedEvents, activeCategory, search]);
+  const pagination = usePagination(
+    filteredEvents,
+    6,
+    `${activeCategory}|${search}`,
+  );
 
   const registeredCount = useMemo(
     () => Object.keys(registrations).length,
@@ -86,17 +112,23 @@ export function Registrations() {
       await api.registerForEvent(eventId, fields);
       const updatedEvents = await api.getEvents();
       setEvents(updatedEvents);
-    } catch {
-      // Fallback cleanly if backend is offline
+      if (currentUser.email) {
+        const rows = await api.getRegistrations(currentUser.email);
+        const mapped = {};
+        for (const row of rows) {
+          mapped[row.eventId] = row;
+        }
+        setRegistrations(mapped);
+      } else {
+        setRegistrations((previous) => ({
+          ...previous,
+          [eventId]: { ...fields, registeredAt: new Date().toISOString() },
+        }));
+      }
+    } catch (error) {
+      setLoadError(`Unable to register for the event: ${error.message}`);
+      return;
     }
-    setRegistrations((prev) => {
-      const next = {
-        ...prev,
-        [eventId]: { ...fields, registeredAt: new Date().toISOString() },
-      };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      return next;
-    });
   };
 
   return (
@@ -113,6 +145,7 @@ export function Registrations() {
           ) : null}
         </p>
       </div>
+      {loadError && <p className="page-notice" role="alert">Unable to load registrations: {loadError}</p>}
 
       <div className="reg-toolbar">
         <div className="reg-search">
@@ -139,13 +172,17 @@ export function Registrations() {
         </div>
       </div>
 
-      {filteredEvents.length === 0 ? (
+      {isLoading ? (
+        <SkeletonGrid count={6} className="reg-grid" itemClassName="reg-card" />
+      ) : filteredEvents.length === 0 ? (
         <div className="reg-empty">
-          No events found. Try a different search or filter.
+          {approvedEvents.length === 0
+            ? "No approved events are available yet."
+            : "No events found. Try a different search or filter."}
         </div>
       ) : (
         <div className="reg-grid">
-          {filteredEvents.map((event) => {
+          {pagination.pageItems.map((event) => {
             const isRegistered = Boolean(registrations[event.id]);
             const seatsTaken = Math.min(
               event.registeredParticipants,
@@ -161,7 +198,12 @@ export function Registrations() {
             return (
               <article key={event.id} className="reg-card">
                 <div className="reg-card-image">
-                  <img src={event.image} alt={event.title} loading="lazy" />
+                  <ImageWithFallback
+                    src={event.image}
+                    alt={event.title}
+                    loading="lazy"
+                    fallbackType="event"
+                  />
                   <span className="reg-card-badge">{event.category}</span>
                 </div>
                 <div className="reg-card-body">
@@ -213,14 +255,21 @@ export function Registrations() {
           })}
         </div>
       )}
+      {!isLoading && (
+        <Pagination
+          {...pagination}
+          onPageChange={pagination.setPage}
+          totalItems={filteredEvents.length}
+        />
+      )}
 
       <EventRegistrationModal
         event={selectedEvent}
         isOpen={selectedEvent !== null}
         onClose={() => setSelectedEvent(null)}
         onRegister={handleRegister}
-        defaultName={DEFAULT_USER.name}
-        defaultEmail={DEFAULT_USER.email}
+        defaultName={currentUser.name || ""}
+        defaultEmail={currentUser.email || ""}
       />
     </div>
   );

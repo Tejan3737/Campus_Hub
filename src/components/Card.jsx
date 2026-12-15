@@ -1,12 +1,19 @@
 import {
   MapPin,
   CalendarDays,
+  Trash2,
 } from "lucide-react";
+import { ImageWithFallback } from "./ImageWithFallback";
 
 export function RecentEventCard({ title, location, imageUrl }) {
   return (
     <div className="card">
-      <img src={imageUrl} alt={title} className="card-image" />
+      <ImageWithFallback
+        src={imageUrl}
+        alt={title}
+        className="card-image"
+        fallbackType="event"
+      />
       <div className="card-content">
         <h3 className="card-title">{title}</h3>
         <div className="card-location-container">
@@ -28,12 +35,20 @@ export function BuySellCard({
   seller,
   image,
   onBuy,
+  isOwner = false,
+  onRemove,
+  isRemoving = false,
 }) {
   return (
     <div className="buy-and-sell-card">
       <div className="buy-item-image">
         <p className="buy-item-category">{category}</p>
-        {image ? <img src={image} alt={title} loading="lazy" /> : <span className="image-unavailable">Image unavailable</span>}
+        <ImageWithFallback
+          src={image}
+          alt={title}
+          loading="lazy"
+          fallbackType="marketplace"
+        />
       </div>
       <div className="buy-item-content">
         <div className="buy-item-header">
@@ -56,7 +71,19 @@ export function BuySellCard({
           </p>
         </div>
         <div className="buy-item-footer">
-          <button type="button" onClick={onBuy}>Contact seller</button>
+          {isOwner ? (
+            <button
+              type="button"
+              className="owner-action"
+              onClick={onRemove}
+              disabled={isRemoving}
+            >
+              <Trash2 size={16} />
+              {isRemoving ? "Removing..." : "Remove listing"}
+            </button>
+          ) : (
+            <button type="button" onClick={onBuy}>Contact seller</button>
+          )}
         </div>
       </div>
     </div>
@@ -85,7 +112,12 @@ export function LostAndFoundCard({
   return (
     <div className="lost-and-found-card">
       <div className="lost-item-image">
-        <img src={imageUrl} alt={item} loading="lazy" />
+        <ImageWithFallback
+          src={imageUrl}
+          alt={item}
+          loading="lazy"
+          fallbackType="lost-found"
+        />
         <span
           className={`lost-and-found-status ${status === "Found" ? "found" : "lost"}`}
         >
@@ -116,16 +148,29 @@ export function LostAndFoundCard({
 export function SkillExchangeCard({
   imageUrl,
   person_name,
-  level_rating,
-  level,
   skills,
   description,
   onConnect,
+  isConnecting = false,
+  isOwner = false,
+  onRemove,
+  isRemoving = false,
 }) {
   return (
     <div className="skill-exchange-card">
       <div className="Skiller_name">
-        {imageUrl ? <img src={imageUrl} alt={person_name} loading="lazy" /> : <span className="avatar-fallback" aria-hidden="true">{person_name?.slice(0, 1)}</span>}
+        {imageUrl ? (
+          <ImageWithFallback
+            src={imageUrl}
+            alt={person_name}
+            loading="lazy"
+            fallbackType="skill"
+          />
+        ) : (
+          <span className="avatar-fallback" aria-hidden="true">
+            {person_name?.slice(0, 1)}
+          </span>
+        )}
       </div>
       <div className="Skillexchange_body">
         <div className="NameOfPerson">
@@ -142,16 +187,26 @@ export function SkillExchangeCard({
           </span>
         ))}
       </div>
-      <div>
-        <p>
-          <strong>Rating:</strong> {level_rating}
-        </p>
-        <p>
-          <strong>Level:</strong> {level}
-        </p>
-      </div>
       <div className="connect_button">
-        <button type="button" onClick={onConnect}>Connect Now</button>
+        {isOwner ? (
+          <button
+            type="button"
+            className="owner-action"
+            onClick={onRemove}
+            disabled={isRemoving}
+          >
+            <Trash2 size={16} />
+            {isRemoving ? "Removing..." : "Remove your post"}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onConnect}
+            disabled={isConnecting}
+          >
+            {isConnecting ? "Connecting..." : "Connect Now"}
+          </button>
+        )}
       </div>
     </div>
   );

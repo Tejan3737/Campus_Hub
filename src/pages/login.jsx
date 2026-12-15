@@ -1,33 +1,12 @@
 import { useState, useMemo, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import { Navbar } from "../components/Navbar";
-import { findLoginAccount } from "../data/login";
 import { api } from "../services/api";
-
-const ACCOUNT_STORAGE_KEY = "campus-hub-account";
-const DEFAULT_ACCOUNT = {
-  firstName: "Tejan",
-  lastName: "Sharma",
-  username: "tejan.sharma",
-  email: "tejan.sharma@campus.edu",
-  phone: "+91 98765 43210",
-  password: "Campus@123",
-};
+import { getAuthenticatedRole, getRoleHome } from "../services/auth";
 
 function EyeIcon({ off = false }) {
   return off ? <EyeOff className="password-toggle-icon" aria-hidden="true" /> : <Eye className="password-toggle-icon" aria-hidden="true" />;
-}
-
-function getSavedAccount() {
-  const raw = localStorage.getItem(ACCOUNT_STORAGE_KEY);
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    localStorage.removeItem(ACCOUNT_STORAGE_KEY);
-    return null;
-  }
 }
 
 function StatusIcon({ valid }) {
@@ -44,19 +23,21 @@ function StatusIcon({ valid }) {
   );
 }
 
-export function Login() {
+export function Login({ adminOnly = false, stayOnPage = false }) {
   const navigate = useNavigate();
   const [mode, setMode] = useState("login");
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [username, setUsername] = useState("");
   const [signupEmail, setSignupEmail] = useState("");
   const [phone, setPhone] = useState("");
+  const [department, setDepartment] = useState("");
   const [createPass, setCreatePass] = useState("");
   const [confirmPass, setConfirmPass] = useState("");
   const [showCreatePass, setShowCreatePass] = useState(false);
@@ -69,8 +50,19 @@ export function Login() {
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
     localStorage.setItem("theme", theme);
-    document.title = "Login | Campus Hub";
-  }, [theme]);
+    document.title = adminOnly ? "Administrator Sign In | Campus Hub" : "Login | Campus Hub";
+  }, [adminOnly, theme]);
+
+  useEffect(() => {
+    if (stayOnPage) return;
+    const role = getAuthenticatedRole();
+    if (adminOnly) {
+      if (role === "admin") navigate("/admin", { replace: true });
+      return;
+    }
+    if (role) navigate(getRoleHome(role), { replace: true });
+  }, [adminOnly, navigate, stayOnPage]);
+
   const passwordChecks = useMemo(() => ({
     length: createPass.length >= 8,
     lowercase: /[a-z]/.test(createPass),
@@ -83,52 +75,60 @@ export function Login() {
     e?.preventDefault();
     setFormError("");
     setNotice("");
-    const savedAccount = getSavedAccount();
-    const account = savedAccount || DEFAULT_ACCOUNT;
     if (!email.trim() || !password) {
       setFormError("Enter your email and password to continue.");
       return;
     }
 
+    setIsSubmitting(true);
     try {
-      const response = await api.login(email.trim(), password);
+      const response = adminOnly
+        ? await api.adminLogin(email.trim(), password)
+        : await api.login(email.trim(), password);
+      if (typeof response.token !== "string" || !response.token) {
+        throw new Error("Sign-in response did not include a session token.");
+      }
       localStorage.setItem("campus-hub-authenticated", "true");
       localStorage.setItem("campus-hub-role", response.user.role);
       localStorage.setItem("campus-hub-user", JSON.stringify(response.user));
-      navigate(response.redirectTo || "/");
-      return;
+      localStorage.setItem("campus-hub-token", response.token);
+      navigate(adminOnly ? "/admin" : response.redirectTo || getRoleHome(response.user.role), {
+        replace: true,
+      });
     } catch (error) {
       if (error.status === 401) {
-        setFormError("Those login details do not match. Try the demo account or sign up.");
-        return;
+        setFormError(
+          adminOnly
+            ? "Those administrator details do not match."
+            : "Those login details do not match. Check them or sign up.",
+        );
+      } else {
+        setFormError(error.message || "Unable to connect to the sign-in service.");
       }
-      // Fallback to local demo accounts if backend server is offline
+    } finally {
+      setIsSubmitting(false);
     }
-
-    const configuredAccount = findLoginAccount(email, password);
-    const savedAccountMatches = email.trim().toLowerCase() === account.email.toLowerCase() && password === account.password;
-    if (!configuredAccount && !savedAccountMatches) {
-      setFormError("Those login details do not match. Try the demo account or sign up.");
-      return;
-    }
-    localStorage.setItem("campus-hub-authenticated", "true");
-    const role = configuredAccount?.role || "student";
-    localStorage.setItem("campus-hub-role", role);
-    localStorage.setItem("campus-hub-user", JSON.stringify({ email: email.trim(), role }));
-    navigate(configuredAccount?.redirectTo || "/");
   }
 
   function handleForgotPassword(e) {
     e.preventDefault();
     setFormError("");
-    setNotice("For this demo, use the account created during signup or the demo credentials below.");
+    setNotice("Password reset is not available yet. Contact your campus administrator for help.");
   }
 
   async function setUserDetails(e) {
     e?.preventDefault();
     setFormError("");
     setNotice("");
-    if (!firstName.trim() || !lastName.trim() || !username.trim() || !signupEmail.trim() || !createPass) {
+    if (
+      !firstName.trim() ||
+      !lastName.trim() ||
+      !username.trim() ||
+      !signupEmail.trim() ||
+      !phone.trim() ||
+      !department.trim() ||
+      !createPass
+    ) {
       setFormError("Complete all required fields before creating your account.");
       return;
     }
@@ -146,18 +146,15 @@ export function Login() {
       username: username.trim(),
       email: signupEmail.trim(),
       phone: phone.trim(),
+      department: department.trim(),
       password: createPass,
     };
     try {
       await api.signup(signupPayload);
     } catch (error) {
-      if (error.status === 409 || error.status === 400) {
-        setFormError(error.message);
-        return;
-      }
-      // Continue with local fallback if backend is offline
+      setFormError(error.message || "Unable to connect to the sign-up service.");
+      return;
     }
-    localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(signupPayload));
     setEmail(signupEmail.trim());
     setPassword(createPass);
     setNotice("Account created. Log in with your new details.");
@@ -167,53 +164,76 @@ export function Login() {
   return (
     <>
       <Navbar
-        mode={mode}
-        onNavigate={setMode}
+        mode={adminOnly ? undefined : mode}
+        onNavigate={adminOnly ? undefined : setMode}
+        hideNotifications
         theme={theme}
         onToggleTheme={() => setTheme((value) => (value === "dark" ? "light" : "dark"))}
       />
 
-      <section className={`content ${mode === "signup" ? "signup-mode" : ""}`}>
+      <section className={`content ${mode === "signup" ? "signup-mode" : ""} ${adminOnly ? "admin-login-page" : ""}`}>
         <div className="container">
           {mode === "login" && (
             <div className="login" id="login">
-              <h1>Welcome Back</h1>
-              <p className="eyebrow">Log in to continue</p>
-              <input
-                type="email"
-                placeholder="Email"
-                className="email"
-                id="login-email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-              <div className="Pass">
+              <h1>{adminOnly ? "Administrator Sign In" : "Welcome Back"}</h1>
+              <p className="eyebrow">
+                {adminOnly ? "Restricted campus administration portal" : "Log in to continue"}
+              </p>
+              {adminOnly && (
+                <p className="admin-login-note">
+                  Use an active administrator account. Student and club accounts cannot access this portal.
+                </p>
+              )}
+              <form className="login-form" onSubmit={loginUser}>
+                <label htmlFor="login-email">Email</label>
                 <input
-                  type={showPassword ? "text" : "password"}
-                  placeholder="Password"
-                  className="pass"
-                  id="login-pass"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  type="email"
+                  placeholder="Email"
+                  className="email"
+                  id="login-email"
+                  autoComplete="username"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
                 />
-                <button type="button" className="password-toggle" aria-label="Toggle password visibility" onClick={() => setShowPassword((s) => !s)}>
-                  <EyeIcon off={showPassword} />
+                <label htmlFor="login-pass">Password</label>
+                <div className="Pass">
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    placeholder="Password"
+                    className="pass"
+                    id="login-pass"
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                  />
+                  <button type="button" className="password-toggle" aria-label="Toggle password visibility" onClick={() => setShowPassword((s) => !s)}>
+                    <EyeIcon off={showPassword} />
+                  </button>
+                </div>
+                <button className="btn" type="submit" disabled={isSubmitting}>
+                  {isSubmitting ? "Signing in..." : adminOnly ? "Sign in as admin" : "Login"}
                 </button>
-              </div>
-              <button className="btn" onClick={loginUser}>Login</button>
+              </form>
               {formError && <p className="form-feedback form-feedback-error" role="alert">{formError}</p>}
               {notice && <p className="form-feedback form-feedback-success" role="status">{notice}</p>}
-              <div className="login-demo-hint">
-                <strong>Demo accounts</strong>
-                <span>Student: tejan.sharma@campus.edu / Campus@123</span>
-                <span>Admin: alex.admin@campus.edu / Admin@123</span>
-                <span>Club: rohan.techclub@campus.edu / Club@123</span>
-              </div>
-              <p><a href="#forgot-password" className="fpass" onClick={handleForgotPassword}>Forgot password?</a></p>
-              <p>
-                Don't have an account?
-                <a href="#signup" className="sign signup-link" onClick={(e) => { e.preventDefault(); setMode("signup"); }}>Sign up</a>
-              </p>
+              {adminOnly ? (
+                <p className="login-switch">
+                  Need a student or club account? <Link to="/login">Go to regular login</Link>
+                </p>
+              ) : (
+                <>
+                  <p><a href="#forgot-password" className="fpass" onClick={handleForgotPassword}>Forgot password?</a></p>
+                  <p>
+                    Don't have an account?
+                    <a href="#signup" className="sign signup-link" onClick={(e) => { e.preventDefault(); setMode("signup"); }}>Sign up</a>
+                  </p>
+                  <p className="login-switch">
+                    <Link to="/admin/login">Administrator sign-in</Link>
+                  </p>
+                </>
+              )}
             </div>
           )}
 
@@ -221,13 +241,15 @@ export function Login() {
             <div className="signup" id="signup">
               <h1>Create Account</h1>
               <p className="eyebrow">Join in a few steps</p>
+              <form className="signup-form" onSubmit={setUserDetails}>
               <div className="name">
-                <input id="first-name" type="text" placeholder="First Name" className="email" value={firstName} onChange={(e) => setFirstName(e.target.value)} />
-                <input id="last-name" type="text" placeholder="Last Name" className="email" value={lastName} onChange={(e) => setLastName(e.target.value)} />
+                <input id="first-name" type="text" placeholder="First Name" className="email" autoComplete="given-name" value={firstName} onChange={(e) => setFirstName(e.target.value)} required />
+                <input id="last-name" type="text" placeholder="Last Name" className="email" autoComplete="family-name" value={lastName} onChange={(e) => setLastName(e.target.value)} required />
               </div>
-              <input id="username" type="text" placeholder="Username" className="email" value={username} onChange={(e) => setUsername(e.target.value)} />
-              <input id="signup-email" type="email" placeholder="Email" className="email" value={signupEmail} onChange={(e) => setSignupEmail(e.target.value)} />
-              <input id="phone" type="text" placeholder="Phone Number" className="email" value={phone} onChange={(e) => setPhone(e.target.value)} />
+              <input id="username" type="text" placeholder="Username" className="email" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required />
+              <input id="signup-email" type="email" placeholder="Email" className="email" autoComplete="email" value={signupEmail} onChange={(e) => setSignupEmail(e.target.value)} required />
+              <input id="phone" type="tel" placeholder="Phone Number" className="email" autoComplete="tel" maxLength={32} value={phone} onChange={(e) => setPhone(e.target.value)} required />
+              <input id="department" type="text" placeholder="Department" className="email" autoComplete="organization-title" maxLength={120} value={department} onChange={(e) => setDepartment(e.target.value)} required />
 
               <div className="Pass">
                 <input
@@ -291,7 +313,8 @@ export function Login() {
               )}
 
               {formError && <p className="form-feedback form-feedback-error" role="alert">{formError}</p>}
-              <button className="btn" onClick={setUserDetails}>Sign Up</button>
+              <button className="btn" type="submit">Sign Up</button>
+              </form>
               <p>
                 Already have an account?
                 <a href="#login" className="sign login-link" onClick={(e) => { e.preventDefault(); setMode("login"); }}>Login</a>

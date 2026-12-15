@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Bell, LogOut, Moon, Shield, UserRound } from "lucide-react";
+import { clearAuthSession } from "../../services/auth";
 
 export function Settings({ onLogout }) {
   const navigate = useNavigate();
@@ -15,8 +16,7 @@ export function Settings({ onLogout }) {
   };
 
   const logout = () => {
-    localStorage.removeItem("campus-hub-authenticated");
-    localStorage.removeItem("campus-hub-role");
+    clearAuthSession();
     onLogout?.();
     navigate("/login");
   };

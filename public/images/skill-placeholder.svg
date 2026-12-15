@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" role="img" aria-labelledby="title">
+  <title id="title">Campus skill exchange</title>
+  <defs>
+    <linearGradient id="background" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#294991"/>
+      <stop offset="1" stop-color="#9b64bc"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="720" fill="url(#background)"/>
+  <circle cx="1050" cy="75" r="230" fill="#fff" opacity=".1"/>
+  <circle cx="120" cy="650" r="260" fill="#c6f4e3" opacity=".12"/>
+  <path d="M0 540c235-85 394 66 609-12 215-78 383-86 591-4v196H0z" fill="#1d2864" opacity=".27"/>
+  <g transform="translate(405 165)">
+    <path d="M38 40h250c33 0 60 27 60 60v105c0 33-27 60-60 60h-77l-61 61v-61H38c-33 0-60-27-60-60V100c0-33 27-60 60-60z" fill="#fff4df"/>
+    <path d="M212 198h154c33 0 60 27 60 60v79c0 33-27 60-60 60h-26v56l-60-56h-68c-33 0-60-27-60-60v-31" fill="#78d3c1"/>
+    <circle cx="62" cy="150" r="15" fill="#5879d8"/>
+    <circle cx="132" cy="150" r="15" fill="#5879d8"/>
+    <circle cx="202" cy="150" r="15" fill="#5879d8"/>
+  </g>
+  <text x="600" y="620" text-anchor="middle" fill="#fff" font-family="Arial, sans-serif" font-size="35" font-weight="700" letter-spacing="5">SKILL EXCHANGE</text>
+</svg>

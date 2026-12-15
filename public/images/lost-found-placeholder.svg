@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" role="img" aria-labelledby="title">
+  <title id="title">Campus lost and found</title>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#7042a0"/>
+      <stop offset="1" stop-color="#df8b62"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="720" fill="url(#background)"/>
+  <circle cx="1060" cy="95" r="225" fill="#fff" opacity=".09"/>
+  <circle cx="95" cy="660" r="260" fill="#ffe2b8" opacity=".14"/>
+  <path d="M0 535c234-91 391 69 608-12 219-81 388-92 592-9v206H0z" fill="#3b285e" opacity=".25"/>
+  <g transform="translate(430 125)">
+    <path d="M115 125c0-74 54-128 124-128s124 54 124 128c0 104-124 232-124 232S115 229 115 125z" fill="#fff4e8"/>
+    <circle cx="239" cy="124" r="74" fill="#df8b62"/>
+    <path d="M338 260 454 377" stroke="#fff4e8" stroke-width="36" stroke-linecap="round"/>
+    <path d="M202 125h74M239 88v74" stroke="#fff4e8" stroke-width="16" stroke-linecap="round"/>
+  </g>
+  <text x="600" y="590" text-anchor="middle" fill="#fff" font-family="Arial, sans-serif" font-size="35" font-weight="700" letter-spacing="5">LOST &amp; FOUND</text>
+</svg>

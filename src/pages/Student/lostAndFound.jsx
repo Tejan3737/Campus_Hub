@@ -2,19 +2,38 @@ import { useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { LostAndFoundCard } from "../../components/Card";
 import { LostAndFoundModal } from "../../components/modal";
-import { LostandFound } from "../../data/lostandfound";
 import { api } from "../../services/api";
+import { Pagination } from "../../components/Pagination";
+import { usePagination } from "../../hooks/usePagination";
+import { SkeletonGrid } from "../../components/Skeletons";
 
 export function LostAndFound() {
-  const [reports, setReports] = useState(LostandFound);
+  const [reports, setReports] = useState([]);
   const [activeCategory, setActiveCategory] = useState("All");
   const [activeStatus, setActiveStatus] = useState("All");
   const [search, setSearch] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [notice, setNotice] = useState("");
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    api.getLostFoundReports().then(setReports).catch(() => {});
+    let isMounted = true;
+    api
+      .getLostFoundReports()
+      .then((rows) => {
+        if (isMounted) setReports(rows);
+      })
+      .catch((error) => {
+        if (isMounted) setNotice(`Unable to load reports: ${error.message}`);
+      })
+      .finally(() => {
+        if (isMounted) setIsLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const categories = useMemo(
@@ -22,7 +41,14 @@ export function LostAndFound() {
     [reports],
   );
   const reportCategories = useMemo(
-    () => categories.filter((category) => category !== "All"),
+    () => {
+      const availableCategories = categories.filter(
+        (category) => category !== "All",
+      );
+      return availableCategories.length > 0
+        ? availableCategories
+        : ["Accessories", "Electronics", "Documents", "Other"];
+    },
     [categories],
   );
 
@@ -40,8 +66,14 @@ export function LostAndFound() {
       return matchesCategory && matchesStatus && matchesSearch;
     });
   }, [reports, activeCategory, activeStatus, search]);
+  const pagination = usePagination(
+    filteredReports,
+    8,
+    `${activeCategory}|${activeStatus}|${search}`,
+  );
 
   const handleAddReport = async (newReport) => {
+    setIsSubmitting(true);
     try {
       const savedUser = JSON.parse(localStorage.getItem("campus-hub-user") || "{}");
       const created = await api.createLostFoundReport({
@@ -49,12 +81,11 @@ export function LostAndFound() {
         reporterEmail: savedUser.email || "",
       });
       setReports((prev) => [created, ...prev]);
-    } catch {
-      const nextId = Math.max(...reports.map((report) => report.id), 0) + 1;
-      setReports((prev) => [{ id: nextId, ...newReport }, ...prev]);
+      setIsModalOpen(false);
+      setNotice("Your report has been added successfully.");
+    } finally {
+      setIsSubmitting(false);
     }
-    setIsModalOpen(false);
-    setNotice("Your report has been added successfully.");
   };
 
   return (
@@ -104,13 +135,17 @@ export function LostAndFound() {
         </div>
       </div>
 
-      {filteredReports.length === 0 ? (
+      {isLoading ? (
+        <SkeletonGrid count={6} className="laf-grid" itemClassName="lost-and-found-card" />
+      ) : filteredReports.length === 0 ? (
         <div className="reg-empty">
-          No reports found. Try a different search or filter.
+          {reports.length === 0
+            ? "No reports yet. Report a missing item to get started."
+            : "No reports found. Try a different search or filter."}
         </div>
       ) : (
         <div className="laf-grid">
-          {filteredReports.map((report) => (
+          {pagination.pageItems.map((report) => (
             <LostAndFoundCard
               key={report.id}
               item={report.item}
@@ -124,13 +159,20 @@ export function LostAndFound() {
           ))}
         </div>
       )}
+      {!isLoading && (
+        <Pagination
+          {...pagination}
+          onPageChange={pagination.setPage}
+          totalItems={filteredReports.length}
+        />
+      )}
       {notice && <p className="page-notice" role="status">{notice}</p>}
 
       <button
         type="button"
         className="buy-fab"
         onClick={() => setIsModalOpen(true)}
-        aria-label="Report a lost or found item"
+        aria-label="Report a missing item"
       >
         +
       </button>
@@ -139,6 +181,7 @@ export function LostAndFound() {
         onClose={() => setIsModalOpen(false)}
         onAddItem={handleAddReport}
         categories={reportCategories}
+        isSubmitting={isSubmitting}
       />
     </div>
   );

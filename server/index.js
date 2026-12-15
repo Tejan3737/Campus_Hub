@@ -14,8 +14,9 @@ app.use(express.json());
 
 app.use("/api", apiRouter);
 
-app.use((err, _req, res, _next) => {
+app.use((err, _req, res, next) => {
   console.error("API Error:", err);
+  if (res.headersSent) return next(err);
   res.status(err.status || 500).json({
     error: err.message || "Internal server error",
   });

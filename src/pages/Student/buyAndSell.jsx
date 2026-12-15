@@ -1,17 +1,38 @@
 import { useEffect, useMemo, useState } from "react";
 import { BuySellCard } from "../../components/Card";
-import { BuyandSell } from "../../data/buyAndSell";
 import { BuyAndSellModal } from "../../components/modal";
 import { api } from "../../services/api";
+import { Pagination } from "../../components/Pagination";
+import { usePagination } from "../../hooks/usePagination";
+import { SkeletonGrid } from "../../components/Skeletons";
 
 export function BuyAndSell() {
   const [activeCategory, setActiveCategory] = useState("All");
-  const [items, setItems] = useState(BuyandSell);
+  const [items, setItems] = useState([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  const [isLoading, setIsLoading] = useState(true);
+  const [removingItemId, setRemovingItemId] = useState(null);
 
   useEffect(() => {
-    api.getMarketplaceItems().then(setItems).catch(() => {});
+    let isMounted = true;
+    api
+      .getMarketplaceItems()
+      .then((rows) => {
+        if (isMounted) setItems(rows);
+      })
+      .catch((error) => {
+        if (isMounted) {
+          setNotice(`Unable to load marketplace listings: ${error.message}`);
+        }
+      })
+      .finally(() => {
+        if (isMounted) setIsLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const categories = useMemo(
@@ -27,34 +48,49 @@ export function BuyAndSell() {
     activeCategory === "All"
       ? items
       : items.filter((item) => item.category === activeCategory);
+  const pagination = usePagination(filteredItems, 8, activeCategory);
 
   const handleAddItem = async (newItem) => {
     try {
-      const savedUser = JSON.parse(localStorage.getItem("campus-hub-user") || "{}");
-      const created = await api.createMarketplaceItem({
-        ...newItem,
-        sellerEmail: savedUser.email || "",
-      });
+      const created = await api.createMarketplaceItem(newItem);
       setItems((prev) => [created, ...prev]);
-    } catch {
-      const nextId = Math.max(...items.map((item) => item.id), 0) + 1;
-      setItems((prev) => [{ id: nextId, ...newItem }, ...prev]);
+      setIsModalOpen(false);
+      setNotice("Your listing has been published successfully.");
+    } catch (error) {
+      setNotice(`Unable to publish your listing: ${error.message}`);
     }
-    setIsModalOpen(false);
-    setNotice("Your listing has been published successfully.");
   };
 
   const handleBuy = async (item) => {
-    try {
-      const savedUser = JSON.parse(localStorage.getItem("campus-hub-user") || "{}");
-      await api.inquireMarketplaceItem(item.id, {
-        buyerName: savedUser.name || "Tejan Sharma",
-        buyerEmail: savedUser.email || "tejan.sharma@campus.edu",
-      });
-    } catch {
-      // Fallback gracefully when backend is offline
+    if (item.isOwner) {
+      setNotice("You cannot contact yourself about your own listing.");
+      return;
     }
-    setNotice(`Your interest in ${item.title} has been sent to ${item.seller}.`);
+
+    try {
+      await api.inquireMarketplaceItem(item.id);
+      setNotice(`Your interest in ${item.title} has been sent to ${item.seller}.`);
+    } catch (error) {
+      setNotice(`Unable to contact the seller: ${error.message}`);
+    }
+  };
+
+  const handleRemove = async (item) => {
+    if (!item.isOwner || !window.confirm(`Remove "${item.title}" from the marketplace?`)) {
+      return;
+    }
+
+    setRemovingItemId(item.id);
+    try {
+      await api.deleteMarketplaceItem(item.id);
+      setItems((current) => current.filter((listing) => listing.id !== item.id));
+      pagination.setPage(1);
+      setNotice("Your listing has been removed.");
+    } catch (error) {
+      setNotice(`Unable to remove your listing: ${error.message}`);
+    } finally {
+      setRemovingItemId(null);
+    }
   };
 
   return (  
@@ -73,8 +109,17 @@ export function BuyAndSell() {
           </button>
         ))}
       </div>
-      <div className="buy-and-sell-grid">
-        {filteredItems.map((item) => (
+      {isLoading ? (
+        <SkeletonGrid count={6} className="buy-and-sell-grid" itemClassName="buy-and-sell-card" />
+      ) : filteredItems.length === 0 ? (
+          <p className="reg-empty">
+            {items.length === 0
+              ? "No listings yet. Add the first item to the marketplace."
+              : "No listings match this category."}
+          </p>
+      ) : (
+        <div className="buy-and-sell-grid">
+          {pagination.pageItems.map((item) => (
           <BuySellCard
             key={item.id}
             title={item.title}
@@ -83,10 +128,21 @@ export function BuyAndSell() {
             condition={item.condition}
             seller={item.seller}
             image={item.image}
+            isOwner={Boolean(item.isOwner)}
             onBuy={() => handleBuy(item)}
+            onRemove={() => handleRemove(item)}
+            isRemoving={removingItemId === item.id}
           />
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
+      {!isLoading && (
+        <Pagination
+          {...pagination}
+          onPageChange={pagination.setPage}
+          totalItems={filteredItems.length}
+        />
+      )}
       {notice && <p className="page-notice" role="status">{notice}</p>}
       <button
         type="button"

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import process from "node:process";
 import { getPool } from "../config/db.js";
 
 function splitSqlStatements(sqlText) {
@@ -52,17 +53,37 @@ async function runSqlFile(connection, relativePath) {
 async function main() {
   const pool = getPool();
   const connection = await pool.getConnection();
+  const seedOnly = process.argv.includes("--seed-only");
 
   try {
-    await runSqlFile(connection, "database/schema.sql");
-    await runSqlFile(connection, "database/triggers.sql");
-    await runSqlFile(connection, "database/seed.sql");
+    if (seedOnly) {
+      await connection.beginTransaction();
+    }
 
-    const [tables] = await connection.query("SHOW TABLES");
-    const [triggers] = await connection.query("SHOW TRIGGERS");
-    console.log(
-      `Aiven MySQL setup complete: ${tables.length} tables and ${triggers.length} triggers active.`,
-    );
+    try {
+      if (!seedOnly) {
+        await runSqlFile(connection, "database/schema.sql");
+        await runSqlFile(connection, "database/triggers.sql");
+      }
+      await runSqlFile(connection, "database/seed.sql");
+
+      if (seedOnly) {
+        await connection.commit();
+        console.log("Database seed complete.");
+        return;
+      }
+
+      const [tables] = await connection.query("SHOW TABLES");
+      const [triggers] = await connection.query("SHOW TRIGGERS");
+      console.log(
+        `Aiven MySQL setup complete: ${tables.length} tables and ${triggers.length} triggers active.`,
+      );
+    } catch (error) {
+      if (seedOnly) {
+        await connection.rollback();
+      }
+      throw error;
+    }
   } finally {
     connection.release();
     await pool.end();
