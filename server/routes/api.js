@@ -5,13 +5,21 @@ import { getPool, isDbConfigured, testConnection } from "../config/db.js";
 
 const router = express.Router();
 const configuredApiTokenSecret = process.env.API_TOKEN_SECRET;
-if (process.env.VERCEL && !configuredApiTokenSecret) {
-  throw new Error("API_TOKEN_SECRET must be configured in the Vercel project environment.");
-}
 const apiTokenSecret = configuredApiTokenSecret || randomBytes(32);
 
 function asyncHandler(fn) {
   return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+}
+
+function getApiTokenSecret() {
+  if (process.env.VERCEL && !configuredApiTokenSecret) {
+    const error = new Error(
+      "API_TOKEN_SECRET must be configured in the Vercel project environment.",
+    );
+    error.status = 503;
+    throw error;
+  }
+  return apiTokenSecret;
 }
 
 async function resolveUserIdByEmail(connection, email) {
@@ -26,7 +34,7 @@ async function resolveUserIdByEmail(connection, email) {
 function createApiToken(userId) {
   const expiresAt = Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 7;
   const payload = `${userId}.${expiresAt}`;
-  const signature = createHmac("sha256", apiTokenSecret)
+  const signature = createHmac("sha256", getApiTokenSecret())
     .update(payload)
     .digest("hex");
   return `${payload}.${signature}`;
@@ -43,7 +51,7 @@ function getAuthenticatedUserId(req) {
   if (!/^[a-f\d]{64}$/i.test(signature)) return null;
 
   const payload = `${userIdText}.${expiresAtText}`;
-  const expectedSignature = createHmac("sha256", apiTokenSecret)
+  const expectedSignature = createHmac("sha256", getApiTokenSecret())
     .update(payload)
     .digest();
   const providedSignature = Buffer.from(signature, "hex");
